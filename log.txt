@@ -1,0 +1,80 @@
+12-18 16:22:19.109   556   583 W system_server: Long monitor contention with owner main (556) at void com.android.server.voiceinteraction.VoiceInteractionManagerServiceImpl.sessionConnectionGone(com.android.server.voiceinteraction.VoiceInteractionSessionConnection)(VoiceInteractionManagerServiceImpl.java:1126) waiters=0 in void com.android.server.voiceinteraction.VoiceInteractionManagerService$VoiceInteractionManagerServiceStub.notifyActivityDestroyed(android.os.IBinder) for 584ms
+12-18 16:22:19.114   556  1717 W system_server: Long monitor contention with owner main (556) at void com.android.server.voiceinteraction.VoiceInteractionManagerServiceImpl.sessionConnectionGone(com.android.server.voiceinteraction.VoiceInteractionSessionConnection)(VoiceInteractionManagerServiceImpl.java:1126) waiters=1 in void com.android.server.voiceinteraction.VoiceInteractionManagerService$VoiceInteractionManagerServiceStub.notifyActivityEventChanged(android.os.IBinder, int) for 570ms
+12-18 16:22:19.186   556   592 I VoiceInteractionManager: Force stopping current voice interactor: ComponentInfo{com.asgardian.friday.test/com.asgardian.friday.AssistantService}
+12-18 16:22:21.811  4200  4200 I chromium: [INFO:CONSOLE(0)] "Error with Feature-Policy header: Some features are specified in both Feature-Policy and Permissions-Policy header: camera. Values defined in Permissions-Policy header will be used.", source:  (0)
+12-18 16:22:22.187  2802  2802 I PhenotypeBackgroundRecv: Skipping assistant_auto_tng_libraries_user#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:24.115  4200  4200 I chromium: [INFO:CONSOLE(79)] "%c
+12-18 16:22:25.270  4200  4200 I chromium: [INFO:CONSOLE(19)] "Deprecated API for given entry type.", source: https://vercel.com/_next/static/immutable/chunks/28voea_l6rgsg.js (19)
+12-18 16:22:25.560  4200  4200 I chromium: [INFO:CONSOLE(17)] "[GSI_LOGGER]: Your client application uses one of the Google One Tap prompt UI status methods that may stop functioning when FedCM becomes mandatory. Refer to the migration guide to update your code accordingly and opt-in to FedCM to test your changes. Learn more: https://developers.google.com/identity/gsi/web/guides/fedcm-migration?s=dc#display_moment and https://developers.google.com/identity/gsi/web/guides/fedcm-migration?s=dc#skipped_moment", source: https://vercel.com/_next/static/immutable/chunks/28voea_l6rgsg.js (17)
+12-18 16:22:26.026  2802  2802 I PhenotypeBackgroundRecv: Skipping assistant_auto_tng_libraries_device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:26.197  4200  4200 I chromium: [INFO:CONSOLE(1)] "Failed to create WebGPU Context Provider", source: https://api.sardine.ai/assets/collector.min.432a306.js (1)
+12-18 16:22:26.444  2802  2932 I A       : NGA disabled since GSA isn't the default assistant.
+12-18 16:22:26.481  2802  2932 I A       : NGA disabled since GSA isn't the default assistant.
+12-18 16:22:26.499  2802  2802 I PhenotypeBackgroundRecv: Skipping assistant_auto_tng_libraries_user#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:26.564  2802  3005 I SettingsDataLayer.AE: Set Assistant eligibility status
+12-18 16:22:27.472  2802  2802 I PhenotypeBackgroundRecv: Skipping assistant_auto_tng_libraries_device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:27.522  2802  2932 I A       : NGA disabled since GSA isn't the default assistant.
+12-18 16:22:27.563  2802  3005 I SettingsDataLayer.AE: Set Assistant eligibility status
+12-18 16:22:29.928  2802  4374 D PhFileGroupPop: Added file groups assistant_appintegration_appactions_config
+12-18 16:22:29.968  2802  4374 D PhFileGroupPop: Added file groups assistant_appintegration_appactions_config
+12-18 16:22:29.988  2802  4374 D PhFileGroupPop: Added file groups assistant_appintegration_appactions_config
+12-18 16:22:30.125  2802  2931 I A       : NGA disabled since GSA isn't the default assistant.
+12-18 16:22:30.188  2802  3005 I SettingsDataLayer.AE: Set Assistant eligibility status
+12-18 16:22:31.388  1062  1079 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.LongPressPowerForAssistantPreferenceController
+12-18 16:22:31.453  1062  1082 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.LongPressPowerForAssistantPreferenceController
+12-18 16:22:31.601  1062  1079 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.gestures.ButtonNavigationSettingsGoogleAssistController
+12-18 16:22:31.601  1062  1079 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.gestures.ButtonNavigationSettingsGoogleAssistController
+12-18 16:22:31.606  1062  1079 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.GestureNavigationSettingsAssistController
+12-18 16:22:31.622  4200  4200 I chromium: [INFO:CONSOLE(0)] "The resource https://vercel.com/_next/static/immutable/chunks/35x1ld9rtgs23.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://vercel.com/login (0)
+12-18 16:22:31.652  1062  1082 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.gestures.ButtonNavigationSettingsGoogleAssistController
+12-18 16:22:31.652  1062  1082 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.gestures.ButtonNavigationSettingsGoogleAssistController
+12-18 16:22:31.652  1062  1082 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.GestureNavigationSettingsAssistController
+12-18 16:22:32.863  2802  2802 I PhenotypeBackgroundRecv: Skipping googledata.experiments.mobile.assistant.client_packages.component.nlu_ff.user#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:33.045  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.apps.search.assistant.mobile.interactor.user#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:33.477  2802  3122 D t       : Starting download: https://www.gstatic.com/federated_assistant/poliy_config_smart_dictation-v598965937.binarypb
+12-18 16:22:33.477  2802  3122 V t       : Is http uri, downloading (uri: https://www.gstatic.com/federated_assistant/poliy_config_smart_dictation-v598965937.binarypb)
+12-18 16:22:33.644  2802  2900 D t       : Starting download: https://www.gstatic.com/federated_assistant/policy_config_federated_hotword-v610555528.binarypb
+12-18 16:22:33.644  2802  2900 V t       : Is http uri, downloading (uri: https://www.gstatic.com/federated_assistant/policy_config_federated_hotword-v610555528.binarypb)
+12-18 16:22:33.710  1062  3613 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.LongPressPowerForAssistantPreferenceController
+12-18 16:22:33.717  2802  3122 D t       : Starting download: https://www.gstatic.com/assistant/appintegration/models/1/662c5aa4617258c027708e2bb9323ead.binarypb
+12-18 16:22:33.717  2802  3122 V t       : Is http uri, downloading (uri: https://www.gstatic.com/assistant/appintegration/models/1/662c5aa4617258c027708e2bb9323ead.binarypb)
+12-18 16:22:33.756  2802  2900 D t       : Starting download: https://www.gstatic.com/assistant/appintegration/models/1/05a8f7c516a3ad6c26cc4161a3dd6ac6.binarypb
+12-18 16:22:33.756  2802  2900 V t       : Is http uri, downloading (uri: https://www.gstatic.com/assistant/appintegration/models/1/05a8f7c516a3ad6c26cc4161a3dd6ac6.binarypb)
+12-18 16:22:33.792  2802  3122 D t       : Starting download: https://dl.google.com/assistant/nga/1/4bce3720332aff95260f75ee29bbe97bd379e868.mddz
+12-18 16:22:33.792  2802  3122 V t       : Is http uri, downloading (uri: https://dl.google.com/assistant/nga/1/4bce3720332aff95260f75ee29bbe97bd379e868.mddz)
+12-18 16:22:34.087  1062  3613 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.gestures.ButtonNavigationSettingsGoogleAssistController
+12-18 16:22:34.087  1062  3613 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.gestures.ButtonNavigationSettingsGoogleAssistController
+12-18 16:22:34.087  1062  3613 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.google.android.settings.gestures.ButtonNavigationSettingsGoogleAssistController@a09a3f7
+12-18 16:22:34.088  1062  3613 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.GestureNavigationSettingsAssistController
+12-18 16:22:34.158  2802  3121 D t       : Starting download: https://dl.google.com/assistant/nga/1/17d453d07f334b7d810f8e6e05dbd6001dc45eea.mddz
+12-18 16:22:34.158  2802  3121 V t       : Is http uri, downloading (uri: https://dl.google.com/assistant/nga/1/17d453d07f334b7d810f8e6e05dbd6001dc45eea.mddz)
+12-18 16:22:34.229  2802  3122 D t       : Starting download: https://dl.google.com/assistant/nga/1/c11ffd9ddd4f0c6433a5cb07a437812b735fa547.mddz
+12-18 16:22:34.229  2802  3122 V t       : Is http uri, downloading (uri: https://dl.google.com/assistant/nga/1/c11ffd9ddd4f0c6433a5cb07a437812b735fa547.mddz)
+12-18 16:22:34.247  2802  3121 D t       : Starting download: https://dl.google.com/assistant/nga/1/1658155c551c182a9c9cbdff0bc6cd4293920bc3.mddz
+12-18 16:22:34.247  2802  3121 V t       : Is http uri, downloading (uri: https://dl.google.com/assistant/nga/1/1658155c551c182a9c9cbdff0bc6cd4293920bc3.mddz)
+12-18 16:22:35.064  4200  4200 I chromium: [INFO:CONSOLE(0)] "The resource https://vercel.com/_next/static/immutable/chunks/35x1ld9rtgs23.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.", source: https://vercel.com/login (0)
+12-18 16:22:35.481  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.apps.search.assistant.user#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:35.902  2802  2900 D PhFileGroupPop: Added file groups assistant_appintegration_appactions_config
+12-18 16:22:35.942  2802  2900 D PhFileGroupPop: Added file groups assistant_appintegration_appactions_config
+12-18 16:22:36.647  2802  2802 I PhenotypeBackgroundRecv: Skipping googledata.experiments.mobile.assistant.client_packages.component.assistant_suw.user#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:37.797  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.apps.search.assistant.device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:37.898  2802  2802 I PhenotypeBackgroundRecv: Skipping googledata.experiments.mobile.assistant.client_packages.component.assistant_tng_interactor.device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:37.956  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.apps.search.assistant.platform.ondevice.fulfillment.server.pop.user#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.004  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.apps.search.assistant.mobile.device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.103  2802  2802 I PhenotypeBackgroundRecv: Skipping googledata.experiments.mobile.assistant.client_packages.component.soda_hotword.device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.408  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.libraries.assistant.ampactions#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.409  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.libraries.search.assistant.invocation.device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.441  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.apps.search.assistant.mobile.user#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.559  2802  2802 I PhenotypeBackgroundRecv: Skipping googledata.experiments.mobile.assistant.client_packages.component.soda_resourcemanager.device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.584  2802  2802 I PhenotypeBackgroundRecv: Skipping assistant_auto_tng_libraries_device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.661  2802  2935 I A       : NGA disabled since GSA isn't the default assistant.
+12-18 16:22:38.666  2802  3005 I SettingsDataLayer.AE: Set Assistant eligibility status
+12-18 16:22:38.746  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.apps.search.assistant.device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.798  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.apps.search.assistant.mobile.device#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:38.811  2802  2802 I PhenotypeBackgroundRecv: Skipping com.google.android.apps.search.assistant.mobile.user#com.google.android.googlequicksearchbox which doesn't use ProcessStable flags.
+12-18 16:22:42.868   556   556 I AutofillManagerService: Ignoring change on include_all_views_in_assist_structure
+12-18 16:22:42.868   556   556 I AutofillManagerService: Ignoring change on include_all_autofill_type_not_none_views_in_assist_structure
+12-18 16:22:44.044   556   556 V NotificationManagerService$NotificationAssistants: enabling notification assistant for 0: ComponentInfo{com.google.android.as/com.google.android.apps.miphone.aiai.common.notification.service.AiAiNotificationAssistantService}
+12-18 16:22:44.044   556   556 V NotificationManagerService$NotificationAssistants: Not registering ComponentInfo{com.google.android.as/com.google.android.apps.miphone.aiai.common.notification.service.AiAiNotificationAssistantService} is already bound
+12-18 16:22:44.349   556   556 I AutofillManagerService: Ignoring change on include_all_views_in_assist_structure
+12-18 16:22:44.349   556   556 I AutofillManagerService: Ignoring change on include_all_autofill_type_not_none_views_in_assist_structure

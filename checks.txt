@@ -1,0 +1,5 @@
+--- can she be picked as the assistant?
+com.asgardian.friday.test
+com.asgardian.friday.test/com.asgardian.friday.AssistantService
+      topResumedActivity=ActivityRecord{45bf98 u0 com.asgardian.friday.test/com.asgardian.friday.PanelActivity t12}
+    topResumedActivity=ActivityRecord{7a0ff4a u0 com.android.settings/.Settings$WifiSettingsActivity t10}
