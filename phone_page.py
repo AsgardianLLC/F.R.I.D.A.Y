@@ -109,52 +109,72 @@ function add(who,text){const t=$('talk'),b=document.createElement('b'),p=documen
  while(t.childElementCount>120)t.firstElementChild.remove();t.scrollTop=t.scrollHeight}
 
 // ---------------------------------------------------------------- listening
-const ears={noise:.003,before:[],blocks:[],quiet:0,loudOnes:0,waiting:null};
-function resetEars(){ears.before=[];ears.blocks=[];ears.quiet=0;ears.loudOnes=0}
+// The mic is watched the whole time it's her turn to listen, even while the last thing you
+// said is being worked out, so nothing is lost in between. Finished phrases wait in a line.
+const ears={on:false,levels:[],before:[],blocks:[],quiet:0,loudOnes:0,line:[]};
+const PAUSE=()=>Math.max(1.5,me.pause);     // phones are used in noisier places than the PC
+function dropPhrase(){ears.before=[];ears.blocks=[];ears.quiet=0;ears.loudOnes=0}
+function listen(){ears.on=true;ears.line=[];dropPhrase()}
+function deaf(){ears.on=false;ears.line=[];dropPhrase()}
+const talkingNow=()=>ears.line.length>0||ears.loudOnes>=4;
+function background(){                      // the quiet moments of the last five seconds
+ if(!ears.levels.length)return .002;
+ return [...ears.levels].sort((a,b)=>a-b)[Math.floor(ears.levels.length*.1)]}
 function heardBlock(b){
  let sum=0;for(const v of b)sum+=v*v;const level=Math.sqrt(sum/b.length);
- if(state==='idle'||state==='listening')wantLoud=Math.max(Math.min(1,level*8),wantLoud*.85);
- if(!ears.waiting)return;
- const isLoud=level>Math.max(.004,ears.noise*me.sensitivity);
- if(!ears.blocks.length){
-  ears.before.push(b);if(ears.before.length>12)ears.before.shift();
-  if(isLoud){ears.blocks=[...ears.before];ears.quiet=0;ears.loudOnes=1}
-  else ears.noise=.95*ears.noise+.05*level;
+ if(state==='idle'||state==='listening')wantLoud=Math.max(Math.min(1,level*10),wantLoud*.85);
+ if(!ears.on)return;
+ ears.levels.push(level);if(ears.levels.length>166)ears.levels.shift();
+ const room=background(),begun=ears.blocks.length>0;
+ const isLoud=level>Math.max(.0015,room*(begun?1.7:2.6));   // easier to keep going than to start
+ if(!begun){
+  ears.before.push(b);if(ears.before.length>16)ears.before.shift();
+  if(isLoud&&ears.levels.length>=20){ears.blocks=[...ears.before];ears.quiet=0;ears.loudOnes=1}
   return}
  ears.blocks.push(b);
  if(isLoud){ears.quiet=0;ears.loudOnes++}else ears.quiet++;
- const long=ears.blocks.length>=830;
- if(ears.quiet*.03<me.pause&&!long)return;
- const blocks=ears.blocks,good=ears.loudOnes>=(state==='listening'?8:6);
- if(long)ears.noise=Math.max(ears.noise,level);
- resetEars();
- if(good){const done=ears.waiting;ears.waiting=null;
-  const pcm=new Int16Array(blocks.length*480);
-  blocks.forEach((x,i)=>{for(let j=0;j<480;j++)pcm[i*480+j]=Math.max(-1,Math.min(1,x[j]))*32767});
-  done(pcm)}}
+ if(ears.loudOnes===6)showHearing(true);
+ if(ears.loudOnes<6&&ears.quiet>12){dropPhrase();return}    // a click or a bump
+ if(ears.quiet*.03<PAUSE()&&ears.blocks.length<830)return;
+ const blocks=ears.blocks,pcm=new Int16Array(blocks.length*480);
+ blocks.forEach((x,i)=>{for(let j=0;j<480;j++)pcm[i*480+j]=Math.max(-1,Math.min(1,x[j]))*32767});
+ dropPhrase();ears.line.push(pcm);showHearing(false)}
+function showHearing(yes){if(state==='idle'||state==='listening')
+ $('status').textContent=yes?'I HEAR YOU':state==='listening'?'GOT IT':message}
 
 // Wait for someone to speak. Null if nobody starts in time, or if cancelled.
 function phrase(seconds){return new Promise(ok=>{
  const mine=run,ends=seconds?performance.now()+seconds*1000:Infinity;
- const timer=setInterval(()=>{if(run!==mine||(performance.now()>ends&&!ears.blocks.length))finish(null)},100);
- const finish=v=>{clearInterval(timer);if(ears.waiting===finish)ears.waiting=null;ok(v)};
- resetEars();ears.waiting=finish})}
+ const look=()=>{
+  if(run!==mine)finish(null);
+  else if(ears.line.length)finish(ears.line.shift());
+  else if(performance.now()>ends&&!ears.blocks.length)finish(null)};
+ const timer=setInterval(look,40);
+ const finish=v=>{clearInterval(timer);ok(v)};look()})}
 
 async function hear(pcm,mode){return (await post('/hear?mode='+mode,pcm.buffer,true)).json()}
+const join=(a,b)=>a?(a.replace(/[\s.,\u2026-]+$/,'')+' '+b).trim():b;
+
+// You may still be talking, or have trailed off. Collect the rest before she starts thinking.
+async function rest(text,unfinished,mine){
+ for(let turn=0;turn<8;turn++){
+  if(!talkingNow()&&!unfinished)break;
+  if(unfinished&&!talkingNow()){waitFrom=performance.now();waitFor=7000}
+  const pcm=await phrase(talkingNow()?.4:7);if(run!==mine||!pcm)break;
+  const h=await hear(pcm,'reply');if(run!==mine)break;
+  if(h.command){text=join(text,h.command);unfinished=h.unfinished}else if(!unfinished)break}
+ return run===mine?text:''}
 
 async function words(seconds,mine){        // like wait_for_words on the PC
  waitFrom=performance.now();waitFor=seconds*1000;
- let text='';
- for(let turn=0;turn<4;){
-  const left=(waitFrom+waitFor-performance.now())/1000;if(left<=0)break;
-  const pcm=await phrase(left);if(run!==mine||!pcm)break;
-  const h=await hear(pcm,'reply');if(run!==mine)break;
-  if(!h.command)continue;
-  if(!text&&h.done)return '';
-  text=(text.replace(/[\s.,\u2026-]+$/,'')+' '+h.command).trim();
-  if(!h.unfinished)break;
-  turn++;waitFrom=performance.now();waitFor=7000}
- return run===mine?text:''}
+ for(let missed=0;;){
+  const left=(waitFrom+waitFor-performance.now())/1000;if(left<=0&&!talkingNow())return '';
+  const pcm=await phrase(Math.max(.1,left));if(run!==mine||!pcm)return '';
+  const h=await hear(pcm,'reply');if(run!==mine)return '';
+  if(h.command)return h.done?'':rest(h.command,h.unfinished,mine);
+  if(missed>5)return '';                  // a noisy room: wait for her name instead
+  if(missed++<2){waitFrom=performance.now();set('listening',"DIDN'T CATCH THAT. SAY IT AGAIN")}
+  else set('listening')}}
 
 // ----------------------------------------------------------------- speaking
 async function sound(text){const r=await post('/say',{text});
@@ -162,6 +182,7 @@ async function sound(text){const r=await post('/say',{text});
 function play(buffer){return new Promise(ok=>{source=audio.createBufferSource();source.buffer=buffer;
  source.connect(analyser);source.onended=ok;source.start()})}
 async function say(pieces,mine){
+ deaf();                                   // never listens to her own voice
  let next=sound(pieces[0]);
  for(let i=0;i<pieces.length;i++){
   const now=await next;if(run!==mine)return;
@@ -169,11 +190,12 @@ async function say(pieces,mine){
   if(now){set('speaking');await play(now)}
   if(run!==mine)return}
  // The last word is still leaving the speaker, longer over Bluetooth. Don't hear it as you.
- await new Promise(ok=>setTimeout(ok,1000*Math.min(1.2,(audio.outputLatency||.1)+.3)))}
+ await new Promise(ok=>setTimeout(ok,1000*Math.min(1.2,(audio.outputLatency||.1)+.3)));
+ if(run===mine)listen()}
 
 // ------------------------------------------------------------- conversation
 async function converse(startNow){
- const mine=++run;let talking=false;
+ const mine=++run;let talking=false;listen();
  if(source)try{source.stop()}catch{}
  try{
   for(;;){
@@ -184,9 +206,11 @@ async function converse(startNow){
    else{set('idle');waitFor=0;const pcm=await phrase(0);if(run!==mine)return;if(!pcm)continue;
     const h=await hear(pcm,'wake');if(run!==mine)return;
     if(h.command===null||h.done)continue;
-    if(!h.command){await say([`Yeah, ${me.boss}?`],mine);if(run!==mine)return;startNow=true;continue}
+    if(!h.command&&!talkingNow()){await say([`Yeah, ${me.boss}?`],mine);if(run!==mine)return;startNow=true;continue}
     text=h.command;
-    if(h.unfinished){set('listening');const more=await words(7,mine);if(run!==mine)return;text=(text+' '+more).trim()}}
+    if(h.unfinished||talkingNow())set('listening');
+    text=await rest(text,h.unfinished,mine);if(run!==mine)return;if(!text)continue}
+   deaf();
    const sent=photo;photo=null;$('show').textContent='SHOW HER';
    set('thinking');if(!talking)add(sent?'YOU, WITH A PHOTO':'YOU',text);
    const asking=post('/ask',{text,followup:talking&&!sent,picture:sent}).then(async r=>{const a=await r.json();
@@ -196,7 +220,7 @@ async function converse(startNow){
    if(!answer&&!talking&&me.fillers.length){
     await say([me.fillers[Math.floor(Math.random()*me.fillers.length)]],mine);if(run!==mine)return;set('thinking')}
    answer=await asking;if(run!==mine)return;
-   if(answer.ignored){photo=sent;talking=false;continue}
+   if(answer.ignored){photo=sent;talking=false;listen();continue}
    if(talking)add(sent?'YOU, WITH A PHOTO':'YOU',text);
    lastAnswer=answer.answer;add(me.name,answer.answer);
    await say(answer.pieces,mine);if(run!==mine)return;
@@ -208,14 +232,15 @@ async function openMic(){
  if(!audio){audio=new AudioContext({sampleRate:16000});await audio.audioWorklet.addModule('/worklet.js');
   analyser=audio.createAnalyser();analyser.fftSize=512;analyser.connect(audio.destination)}
  await audio.resume();
- if(!stream){stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,
-   autoGainControl:true,channelCount:1}});
+ if(!stream){stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,
+   autoGainControl:false,channelCount:1}});
   node=new AudioWorkletNode(audio,'mic');node.port.onmessage=e=>heardBlock(e.data);
-  audio.createMediaStreamSource(stream).connect(node)}
+  const rumble=audio.createBiquadFilter();rumble.type='highpass';rumble.frequency.value=160;  // road and fans
+  audio.createMediaStreamSource(stream).connect(rumble);rumble.connect(node)}
  try{lock=await navigator.wakeLock.request('screen')}catch{}}
 function closeMic(){run++;if(source)try{source.stop()}catch{}
  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(node)node.disconnect();node=null;
- ears.waiting=null;if(lock)lock.release().catch(()=>{});lock=null}
+ deaf();ears.levels=[];if(lock)lock.release().catch(()=>{});lock=null}
 
 async function begin(startNow){
  try{await openMic()}catch(e){set('error',e.name==='NotAllowedError'?'ALLOW THE MIC FOR THIS SITE, THEN TAP':'NO MICROPHONE FOUND. TAP TO RETRY');return}

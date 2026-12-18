@@ -316,7 +316,7 @@ class Ears:
                 condition_on_previous_text=False)
             # No hint list here: in a noisy place she'd "hear" the hints themselves.
             return tidy(" ".join(s.text.strip() for s in segments
-                                 if s.no_speech_prob < 0.7 and s.avg_logprob > -1.1))
+                                 if s.avg_logprob > (-0.8 if s.no_speech_prob > 0.7 else -1.4)))
 
 
 # --------------------------------------------------------------------- brain

@@ -230,6 +230,9 @@ class PhoneLink:
         audio = np.frombuffer(sound[:len(sound) // 2 * 2], "<i2").astype(np.float32) / 32768
         if len(audio) < 1600:
             return {"command": None}
+        loudest = float(np.percentile(np.abs(audio), 99.5))
+        if loudest > 0:  # a phone's mic can be very quiet
+            audio = np.clip(audio * min(30.0, 0.5 / loudest), -1, 1) if loudest < 0.5 else audio
         text = self.ears.transcribe(audio)
         called = self.friday.command_after_wake(text, self.pattern)
         command = called if mode == "wake" else (called or text)
