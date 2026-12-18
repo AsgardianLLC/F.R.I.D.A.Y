@@ -1,4 +1,5 @@
 """Tests for the parts that need no mic, speakers or Claude account."""
+import http.client
 import json
 import os
 import shutil
@@ -16,6 +17,7 @@ import numpy as np
 import eyes
 import friday
 import pages
+import phone
 import transcript
 import updater
 
@@ -437,6 +439,98 @@ class NaturalVoiceTest(unittest.TestCase):
             v.say("explode")
         self.assertEqual(spoken, ["explode"])
         self.assertIsNone(v.natural)
+
+
+class Phone(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pairing = phone.Pairing(Path(tmp.name) / "phones.json")
+        self.brain = mock.Mock(session="s")
+        self.brain.ask.side_effect = lambda text, **k: "[ignore]" if "dinner" in text else "Four, **boss**."
+        self.ears = mock.Mock()
+        self.voice = mock.Mock()
+        self.voice.as_wav.side_effect = lambda t: phone.to_wav(24000, np.zeros(2400))
+        self.link = phone.PhoneLink(dict(friday.DEFAULTS), self.brain, self.ears, self.voice,
+                                    mock.Mock(), port=0, pairing=self.pairing)
+        self.addCleanup(self.link.close)
+        self.port = self.link.server.server_address[1]
+
+    def call(self, path, body=None, cookie="", **headers):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(c.close)
+        head = {"Host": "pc.tail1.ts.net", "Origin": "https://pc.tail1.ts.net", "X-Friday": "1",
+                "Cookie": cookie, **{k.replace("_", "-"): v for k, v in headers.items()}}
+        c.request("GET" if body is None else "POST", path, body, head)
+        r = c.getresponse()
+        return r.status, r.read(), r.headers
+
+    def pair(self):
+        code = self.pairing.new_code()
+        status, _, headers = self.call("/pair", json.dumps({"code": code}))
+        self.assertEqual(status, 200)
+        for part in ("HttpOnly", "Secure", "SameSite=Strict"):
+            self.assertIn(part, headers["Set-Cookie"])
+        return headers["Set-Cookie"].split(";")[0]
+
+    def test_conversation(self):
+        cookie = self.pair()
+        sound = np.ones(16000, "<i2").tobytes()
+        self.ears.transcribe.return_value = "I work Friday."
+        self.assertIsNone(json.loads(self.call("/hear?mode=wake", sound, cookie)[1])["command"])
+        self.ears.transcribe.return_value = "Friday, what's two plus two?"
+        heard = json.loads(self.call("/hear?mode=wake", sound, cookie)[1])
+        self.assertEqual(heard["command"], "what's two plus two?")
+        status, body, _ = self.call("/ask", json.dumps({"text": heard["command"]}), cookie)
+        self.assertEqual(json.loads(body), {"answer": "Four, boss.", "pieces": ["Four, boss."]})
+        self.assertTrue(json.loads(self.call("/ask", '{"text":"dinner"}', cookie)[1])["ignored"])
+        self.assertEqual(self.call("/say", '{"text":"Hi"}', cookie)[1][:4], b"RIFF")
+
+    def test_strangers_are_kept_out(self):
+        for path in ("/ask", "/hear", "/say"):
+            self.assertEqual(self.call(path, "{}")[0], 401)
+            self.assertEqual(self.call(path, "{}", "friday=guess")[0], 401)
+        cookie = self.pair()
+        ask = '{"text":"hi"}'
+        self.assertEqual(self.call("/ask", ask, cookie, Origin="https://evil.com")[0], 403)
+        self.assertEqual(self.call("/ask", ask, cookie, Host="evil.com",
+                                   Origin="https://evil.com")[0], 403)
+        self.assertEqual(self.call("/ask", ask, cookie, X_Friday="0")[0], 403)
+        self.assertEqual(self.call("/", Host="evil.com")[0], 403)
+        self.assertEqual(self.call("/config.json", cookie=cookie)[0], 404)
+        self.assertEqual(self.call("/../friday.py", cookie=cookie)[0], 404)
+        self.brain.ask.assert_not_called()
+        self.pairing.forget_all()
+        self.assertEqual(self.call("/ask", ask, cookie)[0], 401)
+
+    def test_codes(self):
+        code = self.pairing.new_code()
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(5):
+            self.assertIsNone(self.pairing.pair(wrong))
+        self.assertIsNone(self.pairing.pair(code))  # used up its tries
+        code = self.pairing.new_code()
+        token = self.pairing.pair(code)
+        self.assertIsNone(self.pairing.pair(code))  # works once
+        self.assertNotIn(token, self.pairing.path.read_text())  # only a fingerprint is kept
+        self.assertTrue(phone.Pairing(self.pairing.path).knows(token))
+        self.pairing.new_code()
+        self.pairing.ends = 0
+        self.assertIsNone(self.pairing.pair(self.pairing.code))
+
+    def test_tailscale_steps(self):
+        running = json.dumps({"BackendState": "Running", "Self": {"DNSName": "pc.t.ts.net."}})
+        with mock.patch.object(phone, "tailscale", return_value=None):
+            self.assertEqual(phone.connect()[0], "missing")
+        for answers, want in [
+            ([(0, '{"BackendState":"NeedsLogin"}')], ("signed_out", "")),
+            ([(0, running), (0, "")], ("ready", "https://pc.t.ts.net")),
+            ([(0, running), (1, "visit:\n https://login.tailscale.com/f/serve?node=x\n")],
+             ("allow", "https://login.tailscale.com/f/serve?node=x")),
+        ]:
+            with mock.patch.object(phone, "tailscale", return_value="t"), \
+                    mock.patch.object(phone, "call", side_effect=answers):
+                self.assertEqual(phone.connect(), want)
 
 
 class Updates(unittest.TestCase):

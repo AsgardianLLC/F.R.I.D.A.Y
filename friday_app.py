@@ -11,12 +11,15 @@ import threading
 import time
 import tkinter as tk
 import traceback
+import webbrowser
 
 import numpy as np
 
 import friday
+import phone
 import transcript
 import updater
+from light import Light
 
 PORT = 47613  # only reachable from this PC; lets a second click reopen the window
 HELLO = b"friday-show"
@@ -64,6 +67,7 @@ class AppScreen(friday.Screen):
         self.window = (0.0, 0.0)
         self.talked = []  # this session's conversation, kept in memory only
         self.copy_wanted = None
+        self.parts = None  # brain, ears and voice, once loaded
 
     def status(self, state):
         self.state = state
@@ -85,6 +89,9 @@ class AppScreen(friday.Screen):
     def answered(self, name, text):
         self.reply = friday.speakable(text)
         self.talked = [*self.talked[-199:], (time.time(), name, self.reply)]
+
+    def ready(self, brain, ears, voice):
+        self.parts = (brain, ears, voice)
 
     def copy_last(self):
         hers = [text for _, who, text in self.talked if who != "YOU"]
@@ -110,76 +117,6 @@ class AppScreen(friday.Screen):
         if self.state in ("idle", "listening", "followup"):
             return min(1.0, self.mic * 8)
         return 0.0
-
-
-class Light:
-    """Her shape: an endless knot of light, wrapped in mist, that moves as she talks."""
-
-    def __init__(self, size):
-        self.size = size
-        rng = np.random.default_rng(3)
-        n = int(3600 * max(1, size / 400) ** 1.5)
-        self.along = np.linspace(0, 2 * np.pi, n, endpoint=False)
-        # Most points hug the strand. The rest drift away from it as mist.
-        self.drift = rng.normal(0, 1, (3, n)) * np.where(rng.random(n) < 0.6, 0.025, 0.13)
-        self.shine = rng.uniform(0.35, 1.0, n)
-        offsets = np.arange(-2, 3)
-        self.dx, self.dy = (a.ravel() for a in np.meshgrid(offsets, offsets))
-        # For the mist: draw it small, then enlarge it smoothly.
-        self.small = small = max(24, size // 8)
-        at = (np.arange(size) + 0.5) / size * small - 0.5
-        low = np.clip(np.floor(at).astype(int), 0, small - 2)
-        part = np.clip(at - low, 0, 1)
-        self.enlarge = np.zeros((size, small), np.float32)
-        self.enlarge[np.arange(size), low] = 1 - part
-        self.enlarge[np.arange(size), low + 1] = part
-        edge = np.clip(np.minimum(np.arange(size), np.arange(size)[::-1]) / (size * 0.12), 0, 1)
-        self.edge = np.outer(edge, edge).astype(np.float32)
-        self.angle = 0.0
-        self.clock = 0.0
-
-    def frame(self, backdrop, color, loud, speed, dt):
-        self.angle += dt * speed
-        self.clock += dt * (1 + 1.5 * loud)
-        size, t, a = self.size, self.clock, self.along
-        wave = 0.05 + 0.22 * loud
-        ring = 1 + 0.42 * np.cos(5 * a) + wave * np.sin(9 * a + 2.6 * t)
-        spread = 1 + 1.6 * loud
-        x = ring * np.cos(3 * a) + self.drift[0] * spread
-        z = ring * np.sin(3 * a) + self.drift[1] * spread
-        y = 0.62 * np.sin(5 * a) + wave * np.sin(7 * a - 2.1 * t) + self.drift[2] * spread
-        c, s = np.cos(self.angle), np.sin(self.angle)
-        x, z = x * c + z * s, z * c - x * s
-        lean = 0.95 + 0.12 * np.sin(0.5 * t)
-        y, z = y * np.cos(lean) - z * np.sin(lean), y * np.sin(lean) + z * np.cos(lean)
-        depth = np.clip((z + 1.6) / 3.2, 0, 1)
-        scale = size * 0.26 * (1 + 0.16 * (depth - 0.5))
-        sx, sy = size / 2 + x * scale, size / 2 + y * scale
-        flow = 0.65 + 0.35 * np.sin(2 * a - 1.8 * t)
-        bright = (0.14 + 1.15 * depth ** 1.6) * self.shine * flow * (0.7 + 0.8 * loud)
-
-        ix, iy = np.rint(sx).astype(int), np.rint(sy).astype(int)
-        gx, gy = ix[:, None] + self.dx, iy[:, None] + self.dy
-        width = 0.55 + 0.45 * depth[:, None] * size / 400
-        glow = np.exp(-((gx - sx[:, None]) ** 2 + (gy - sy[:, None]) ** 2)
-                      / (2 * width ** 2)) * bright[:, None]
-        keep = (gx >= 0) & (gx < size) & (gy >= 0) & (gy < size)
-        light = np.bincount((gy * size + gx)[keep], glow[keep], minlength=size * size)
-        light = light.reshape(size, size).astype(np.float32)
-
-        m = self.small
-        mx = np.clip((sx * m / size).astype(int), 0, m - 1)
-        my = np.clip((sy * m / size).astype(int), 0, m - 1)
-        mist = np.bincount(my * m + mx, bright, minlength=m * m).reshape(m, m)
-        for _ in range(3):
-            mist = (mist + np.roll(mist, 1, 0) + np.roll(mist, -1, 0)) / 3
-            mist = (mist + np.roll(mist, 1, 1) + np.roll(mist, -1, 1)) / 3
-        mist = self.enlarge @ mist.astype(np.float32) @ self.enlarge.T
-        mist *= 0.17 * self.edge
-
-        total = np.minimum(mist + light, 2.2)[..., None]
-        image = backdrop + total * color + np.clip(total - 0.75, 0, 1) * 130
-        return np.clip(image, 0, 255).astype(np.uint8)
 
 
 def backdrop(width, height, panels, zoom):
@@ -240,6 +177,8 @@ class App:
         self.update = None
         self.updating = False
         self.log = None
+        self.link = self.phone_box = None
+        self.link_tried = False
         self.layout()
         if not hidden:
             self.show()
@@ -407,9 +346,10 @@ class App:
                 ("full", "EXIT FULL" if self.full else "FULL" if self.small else "FULL SCREEN",
                  self.toggle_full),
                 ("log", "LOG" if self.small else "TRANSCRIPT", self.show_transcript),
+                ("phone", "PHONE", self.show_phone),
                 ("update", "UPDATE", self.update_clicked),
                 ("hide", "HIDE", self.hide), ("quit", "QUIT", self.quit)]):
-            item = self.label(int(self.w * (i + 0.5) / 6), self.h - px(22), label,
+            item = self.label(int(self.w * (i + 0.5) / 7), self.h - px(22), label,
                               self.code(8 if self.small else 10), SOFT, "center")
             c.tag_bind(item, "<Enter>", lambda _, j=item: c.itemconfigure(j, fill="#ffffff"))
             c.tag_bind(item, "<Leave>", lambda _, j=item: c.itemconfigure(j, fill=SOFT))
@@ -495,6 +435,91 @@ class App:
         page.configure(state="disabled")  # you can still select and press Ctrl+C
         page.bind("<Button-1>", lambda _: page.focus_set())
         page.see("end")
+        box.lift()
+        box.focus_force()
+
+    def start_link(self):
+        """Let paired phones in. Raises if she hasn't finished loading."""
+        if not self.link:
+            if not self.screen.parts:
+                raise RuntimeError("She's still starting up. Try again in a minute.")
+            self.link = phone.PhoneLink(self.cfg, *self.screen.parts, self.screen)
+
+    def reopen_link(self):
+        try:
+            self.start_link()
+        except Exception as error:
+            print(f"  [Phone link] {error}")
+
+    def show_phone(self):
+        """Step by step: connect this PC and the phone, then pair them."""
+        if self.phone_box:
+            self.phone_box.destroy()
+        self.phone_box = box = tk.Toplevel(self.root)
+        box.title("Friday on your phone")
+        box.configure(bg="#0b1820", padx=self.px(22), pady=self.px(18))
+        box.geometry(f"{self.px(560)}x{self.px(430)}+{self.px(80)}+{self.px(80)}")
+        words = tk.Label(box, bg="#0b1820", fg=TEXT, font=("Bahnschrift", 13), justify="left",
+                         anchor="nw", wraplength=self.px(510), text="Checking the connection...")
+        words.pack(fill="both", expand=True)
+        row = tk.Frame(box, bg="#0b1820")
+        row.pack(fill="x")
+        found = []
+
+        def button(label, action):
+            tk.Button(row, text=label, command=action, bg="#10222f", fg=TEXT, bd=0,
+                      activebackground="#2e6b7d", activeforeground="#ffffff",
+                      font=("Bahnschrift", 11), padx=self.px(12),
+                      pady=self.px(6)).pack(side="left", padx=(0, self.px(8)))
+
+        def work():
+            try:
+                self.start_link()
+                found.append(phone.connect())
+            except Exception as error:
+                found.append(("problem", str(error)))
+
+        def forget():
+            self.link.pairing.forget_all()
+            words.configure(text="Every phone has been unpaired. Click New code to pair one again.")
+
+        def wait():
+            if not box.winfo_exists():
+                return
+            if not found:
+                box.after(300, wait)
+                return
+            state, detail = found.pop()
+            if state == "ready":
+                code = self.link.pairing.new_code()
+                words.configure(text=(
+                    "1. On your phone, turn on Tailscale.\n\n"
+                    f"2. In Chrome, open:\n{detail}\n\n"
+                    f"3. Type this code:   {code[:3]} {code[3:]}\n"
+                    "It works once, for five minutes.\n\n"
+                    "4. In Chrome's menu, tap Add to Home screen.\n\n"
+                    "Only share this code with your own phone."))
+                button("Copy address", lambda: self.copy(detail))
+                button("New code", self.show_phone)
+                button("Unpair all phones", forget)
+                return
+            text, link = {
+                "missing": ("Friday needs Tailscale, a free private link between your own "
+                            "devices.\n\n1. Install it on this PC and sign in.\n\n2. Install the "
+                            "Tailscale app on your phone and sign in to the same account.\n\n"
+                            "3. Click Check again.", detail),
+                "signed_out": ("Tailscale is installed, but it isn't connected.\n\nClick its icon "
+                               "near the clock, sign in, then click Check again.", ""),
+                "allow": ("Tailscale needs your OK to make the connection secure.\n\nClick Open "
+                          "page, turn it on, then click Check again.", detail),
+            }.get(state, (f"That didn't work:\n\n{detail}", ""))
+            words.configure(text=text)
+            if link:
+                button("Open page", lambda: webbrowser.open(link))
+            button("Check again", self.show_phone)
+
+        threading.Thread(target=work, daemon=True).start()
+        wait()
         box.lift()
         box.focus_force()
 
@@ -639,6 +664,10 @@ class App:
                 self.hide()
             self.show()
             self.came_by_itself = False
+        if (screen.parts and not self.link and not self.link_tried
+                and (friday.HERE / "phones.json").exists()):
+            self.link_tried = True  # a phone is already paired, so let it connect
+            threading.Thread(target=self.reopen_link, daemon=True).start()
         if screen.copy_wanted:
             self.copy(screen.copy_wanted)
             screen.copy_wanted = None

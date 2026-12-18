@@ -95,6 +95,9 @@ class Screen:
     def answered(self, name, text):
         print(f"{name}: {text}\n")
 
+    def ready(self, brain, ears, voice):
+        """Everything is loaded. The app uses this to let your phone connect."""
+
     def copy_last(self):
         """Put her last answer on the clipboard. False if this screen can't."""
         return False
@@ -192,6 +195,7 @@ class Ears:
         from faster_whisper import WhisperModel
 
         self.words = cfg["words_to_know"] or None
+        self.one_at_a_time = threading.Lock()  # the PC and the phone share her ears
         self.device = cfg["microphone"]
         self.screen = screen or Screen()
 
@@ -278,11 +282,12 @@ class Ears:
         return None
 
     def transcribe(self, audio):
-        segments, _ = self.model.transcribe(
-            audio, language="en", beam_size=3, vad_filter=True,
-            condition_on_previous_text=False, hotwords=self.words)
-        return " ".join(s.text.strip() for s in segments
-                        if s.no_speech_prob < 0.7).strip()
+        with self.one_at_a_time:
+            segments, _ = self.model.transcribe(
+                audio, language="en", beam_size=3, vad_filter=True,
+                condition_on_previous_text=False, hotwords=self.words)
+            return " ".join(s.text.strip() for s in segments
+                            if s.no_speech_prob < 0.7).strip()
 
 
 # --------------------------------------------------------------------- brain
@@ -319,6 +324,7 @@ class Brain:
                 "Claude Code isn't installed on this PC, or Windows can't find it. "
                 "See README.md, step 1.")
         self.session = None
+        self.one_at_a_time = threading.Lock()  # the PC and the phone share one conversation
         self.last_asked = 0.0
         self.problem = ""  # why the last question failed, for the screen
         self.folder = HERE / "brain"  # an empty folder, so she sees no project files
@@ -364,6 +370,8 @@ class Brain:
                "ready to install: they open C:\\FRIDAY and double-click new_voice. ")
             + "If they want a copy of what was said, the TRANSCRIPT button shows "
             "everything, or they can say copy that. "
+            + "They can also talk to you from their phone: the PHONE button sets it up. From "
+            "the phone you still only see the PC's screen, not the phone's. "
             + "Updates come from the UPDATE button in your window.\n"
             "What you receive was transcribed from speech, so allow for misheard words. "
             "If you can't tell what was meant, ask one short question.\n"
@@ -460,6 +468,10 @@ class Brain:
         return {}
 
     def ask(self, text, followup=False, picture=None):
+        with self.one_at_a_time:
+            return self.ask_now(text, followup, picture)
+
+    def ask_now(self, text, followup, picture):
         # A long break starts a fresh conversation, which keeps her quick and
         # uses less of the plan's limits.
         if time.monotonic() - self.last_asked > self.cfg["forget_after_minutes"] * 60:
@@ -738,6 +750,21 @@ class Voice:
             audio = suit_effect(audio / 32768, rate, self.cfg["suit_effect"])
             yield rate, np.concatenate([audio, np.zeros(int(rate * 0.22), np.float32)])
 
+    def as_wav(self, text):
+        """The same voice as a sound file, for your phone."""
+        import phone
+        if self.natural:
+            try:
+                return phone.to_wav(self.natural.rate,
+                                    self.natural.make(text, text in common_lines(self.cfg))[0])
+            except Exception as error:
+                print(f"  [Natural voice failed for the phone] {error}")
+        if self.piper:
+            pieces = list(self.piper_sounds(text))
+            if pieces:
+                return phone.to_wav(pieces[0][0], np.concatenate([a for _, a in pieces]))
+        return None
+
     def close(self):
         if self.natural:
             self.natural.close()
@@ -832,6 +859,44 @@ def ask_aloud(brain, say, text, followup, patience=6, picture=None):
     return box[0]
 
 
+def answer_question(brain, cfg, screen, command, ask):
+    """Ask Claude, fetching the screen or web pages if needed. None: not for her."""
+    def see(words):
+        screen.status("looking")
+        try:
+            picture = eyes.look(screen.window)
+        except Exception as error:
+            print(f"  [Couldn't see the screen] {error}")
+            return "I couldn't get a look at your screen that time. Try me again."
+        return ask(words, picture=picture)
+
+    def visit(address):
+        screen.status("opening")
+        try:
+            words, picture = pages.read(address)
+        except Exception as error:
+            words, picture = f"That page didn't open: {error}", None
+        return ask(f"{words}\n\nNow answer what I asked: {command}",
+                   picture=picture, patience=25)
+
+    if cfg["see_screen"] and LOOK.search(command):
+        answer = see(command)
+    else:
+        answer = ask(command)
+    for _ in range(4):  # she may need the screen, or a few pages
+        wanted = OPEN.search(answer)
+        if cfg["see_screen"] and answer.strip().lower() == "[look]":
+            answer = see(f"Here's my screen. {command}")
+        elif cfg["web_search"] and wanted:
+            answer = visit(wanted[1])
+        else:
+            break
+    if "[ignore]" in answer.lower():
+        return None
+    answer = OPEN.sub("", answer).replace("[look]", "").strip()
+    return answer or "Sorry, say that again?"
+
+
 def run(cfg, screen=None):
     screen = screen or Screen()
     screen.status("starting")
@@ -851,6 +916,7 @@ def run(cfg, screen=None):
         ears.flush()
 
     try:
+        screen.ready(brain, ears, voice)
         say(greeting(cfg))
         print(f'\nListening. Say "{wake}" and then your question.')
         print(f'To stop: "{wake}, shut down", or press Ctrl+C.\n')
@@ -910,39 +976,8 @@ def run(cfg, screen=None):
                     screen.status("thinking")
                     return ask_aloud(brain, filler, words, talking, **more)
 
-                def see(words):
-                    screen.status("looking")
-                    try:
-                        picture = eyes.look(screen.window)
-                    except Exception as error:
-                        print(f"  [Couldn't see the screen] {error}")
-                        return "I couldn't get a look at your screen that time. Try me again."
-                    return ask(words, picture=picture)
-
-                def visit(address):
-                    screen.status("opening")
-                    try:
-                        words, picture = pages.read(address)
-                    except Exception as error:
-                        words, picture = f"That page didn't open: {error}", None
-                    return ask(f"{words}\n\nNow answer what I asked: {command}",
-                               picture=picture, patience=25)
-
-                if cfg["see_screen"] and LOOK.search(command):
-                    answer = see(command)
-                else:
-                    answer = ask(command)
-                for _ in range(4):  # she may need the screen, or a few pages
-                    wanted = OPEN.search(answer)
-                    if cfg["see_screen"] and answer.strip().lower() == "[look]":
-                        answer = see(f"Here's my screen. {command}")
-                    elif cfg["web_search"] and wanted:
-                        answer = visit(wanted[1])
-                    else:
-                        break
-                answer = OPEN.sub("", answer)
-                answer = answer.replace("[look]", "").strip() or "Sorry, say that again?"
-                if "[ignore]" in answer.lower():
+                answer = answer_question(brain, cfg, screen, command, ask)
+                if answer is None:
                     talking = False  # that wasn't for her
                     continue
                 if talking:

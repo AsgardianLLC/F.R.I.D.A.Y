@@ -61,6 +61,15 @@ Each one brings its own helper packages. They all go in the `.venv` folder here.
 - F.R.I.D.A.Y. ignores any Anthropic API key on the PC, so she only runs on your subscription. Her questions count toward your plan's usage limits.
 - She can't open files, run commands or control the PC.
 
+## Put her on your phone
+
+Click **PHONE** in her window and follow the steps. It uses Tailscale, a private link between your own devices, with a free plan for personal use. Install it on this PC and your phone with the same account.
+
+- This PC has to be on, awake and signed in, with Friday running.
+- On the phone she listens only while her app is open on the screen.
+- Each phone is paired once with a code. PHONE, then Unpair all phones, locks every phone out.
+- Your voice goes from your phone to this PC and is turned into text here. Nothing is open to the public internet.
+
 ## Give her a more human voice
 
 Double-click `new_voice.bat`. It explains what it installs and asks first. The voice is Saoirse, an Irish woman, from KittenTTS 2 by Stellon Labs. It's free for personal use and runs on this PC. To go back to the old voice, set `voice_engine` to `""` in `config.json`.
