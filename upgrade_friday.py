@@ -10,7 +10,7 @@ from pathlib import Path
 NEW = Path(__file__).resolve().parent
 HOME = Path(os.environ.get("FRIDAY_HOME", r"C:\FRIDAY"))
 FILES = ["friday.py", "friday_app.py", "setup_friday.py", "upgrade_friday.py",
-         "updater.py", "version.txt", "eyes.py", "pages.py", "voice_server.py", "new_voice.py", "new_voice.bat",
+         "updater.py", "version.txt", "eyes.py", "pages.py", "transcript.py", "voice_server.py", "new_voice.py", "new_voice.bat",
          "test_friday.py", "setup.bat", "start_friday.bat", "upgrade.bat",
          "README.md", ".gitignore"]
 DOWNLOADS = [".venv", "models", "voices"]

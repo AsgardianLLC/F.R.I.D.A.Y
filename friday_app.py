@@ -15,6 +15,7 @@ import traceback
 import numpy as np
 
 import friday
+import transcript
 import updater
 
 PORT = 47613  # only reachable from this PC; lets a second click reopen the window
@@ -62,6 +63,7 @@ class AppScreen(friday.Screen):
         self.words = ([], 0.0, 0.0)
         self.window = (0.0, 0.0)
         self.talked = []  # this session's conversation, kept in memory only
+        self.copy_wanted = None
 
     def status(self, state):
         self.state = state
@@ -78,11 +80,16 @@ class AppScreen(friday.Screen):
 
     def heard(self, text):
         self.you, self.reply = text, ""
-        self.talked = [*self.talked[-11:], ("YOU", text)]
+        self.talked = [*self.talked[-199:], (time.time(), "YOU", text)]
 
     def answered(self, name, text):
         self.reply = friday.speakable(text)
-        self.talked = [*self.talked[-11:], (name, self.reply)]
+        self.talked = [*self.talked[-199:], (time.time(), name, self.reply)]
+
+    def copy_last(self):
+        hers = [text for _, who, text in self.talked if who != "YOU"]
+        self.copy_wanted = hers[-1] if hers else None  # the window does the copying
+        return bool(hers)
 
     def mic_level(self, level):
         self.mic = max(level, self.mic * 0.85)
@@ -232,6 +239,7 @@ class App:
         self.notice = ("", 0.0)  # a message shown in place of the status for a while
         self.update = None
         self.updating = False
+        self.log = None
         self.layout()
         if not hidden:
             self.show()
@@ -396,10 +404,12 @@ class App:
         c = self.canvas
         for i, (key, label, action) in enumerate([
                 ("mic", "MIC OFF", self.toggle_mic),
-                ("full", "EXIT FULL" if self.full else "FULL SCREEN", self.toggle_full),
+                ("full", "EXIT FULL" if self.full else "FULL" if self.small else "FULL SCREEN",
+                 self.toggle_full),
+                ("log", "LOG" if self.small else "TRANSCRIPT", self.show_transcript),
                 ("update", "UPDATE", self.update_clicked),
                 ("hide", "HIDE", self.hide), ("quit", "QUIT", self.quit)]):
-            item = self.label(int(self.w * (i + 0.5) / 5), self.h - px(22), label,
+            item = self.label(int(self.w * (i + 0.5) / 6), self.h - px(22), label,
                               self.code(8 if self.small else 10), SOFT, "center")
             c.tag_bind(item, "<Enter>", lambda _, j=item: c.itemconfigure(j, fill="#ffffff"))
             c.tag_bind(item, "<Leave>", lambda _, j=item: c.itemconfigure(j, fill=SOFT))
@@ -434,6 +444,59 @@ class App:
     def quit(self):
         self.screen.quit.set()
         self.stop_talking()
+
+    def copy(self, text):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self.root.update_idletasks()
+
+    def show_transcript(self):
+        """Everything said in the last day, in a normal window you can copy from."""
+        if self.log:
+            self.log.destroy()
+        talked = [e for e in self.screen.talked if e[1] != "ERROR"]
+        try:
+            entries = transcript.combine(transcript.history(), talked)
+        except Exception:
+            entries = talked
+        text = transcript.as_text(entries, self.cfg["name"]) or "Nothing said yet."
+        hers = [said for _, who, said in entries if who != "YOU"]
+
+        self.log = box = tk.Toplevel(self.root)
+        box.title(f"{self.cfg['name']} transcript, last 24 hours")
+        box.configure(bg="#0b1820")
+        box.geometry(f"{self.px(640)}x{self.px(620)}+{self.px(60)}+{self.px(60)}")
+        bar = tk.Frame(box, bg="#0b1820")
+        bar.pack(side="bottom", fill="x", padx=self.px(12), pady=self.px(10))
+        note = tk.Label(bar, text="", bg="#0b1820", fg="#2ee6d6", font=("Bahnschrift", 11))
+
+        def button(label, what, done):
+            def click():
+                self.copy(what)
+                note.configure(text=done)
+            tk.Button(bar, text=label, command=click, bg="#10222f", fg=TEXT, bd=0,
+                      activebackground="#2e6b7d", activeforeground="#ffffff",
+                      font=("Bahnschrift", 11), padx=self.px(12),
+                      pady=self.px(6)).pack(side="left", padx=(0, self.px(8)))
+
+        button("Copy everything", text, "Copied. Paste it anywhere.")
+        if hers:
+            button("Copy last answer", hers[-1], "Last answer copied.")
+        note.pack(side="left", padx=self.px(8))
+        slide = tk.Scrollbar(box)
+        slide.pack(side="right", fill="y")
+        page = tk.Text(box, wrap="word", bg="#0b1820", fg=TEXT, bd=0, padx=self.px(16),
+                       pady=self.px(12), font=("Bahnschrift", 12), spacing2=3,
+                       selectbackground="#2e6b7d", selectforeground="#ffffff",
+                       yscrollcommand=slide.set)
+        page.pack(fill="both", expand=True)
+        slide.configure(command=page.yview)
+        page.insert("1.0", text)
+        page.configure(state="disabled")  # you can still select and press Ctrl+C
+        page.bind("<Button-1>", lambda _: page.focus_set())
+        page.see("end")
+        box.lift()
+        box.focus_force()
 
     def say_on_screen(self, text, seconds=8):
         self.notice = (text, time.monotonic() + seconds)
@@ -547,7 +610,7 @@ class App:
         x1, y1, x2, y = self.talk_box
         if not talked:
             self.label(x1, y1, "Nothing said yet.", self.plain(10), FAINT, tags="talk")
-        for i, (who, said) in enumerate(reversed(talked)):
+        for i, (_, who, said) in enumerate(reversed(talked[-12:])):
             hers = who != "YOU"
             body = self.label(x1, y, self.shorten(said, 1100 if self.full else 600),
                               self.plain(11), TEXT if hers else SOFT, "sw",
@@ -576,6 +639,9 @@ class App:
                 self.hide()
             self.show()
             self.came_by_itself = False
+        if screen.copy_wanted:
+            self.copy(screen.copy_wanted)
+            screen.copy_wanted = None
         if screen.wants_attention:
             screen.wants_attention = False
             if self.cfg["popup"] and not screen.quit.is_set():
@@ -625,7 +691,7 @@ class App:
             return
         talked = screen.talked
         if state == "error":
-            talked = [*talked, ("ERROR", screen.reply)]
+            talked = [*talked, (time.time(), "ERROR", screen.reply)]
         if talked != self.shown_talk:
             self.shown_talk = talked
             self.draw_talk(talked)

@@ -24,6 +24,8 @@ Double-click `start_friday.bat`, or the FRIDAY icon on the desktop.
 | Say "Friday, start over" | She forgets the conversation so far |
 | Click Hide, or press Esc | The window goes away and **she keeps listening** |
 | Ask "What am I looking at?" or "Friday, read this on my screen" | She takes one picture of the monitor your mouse is on, and answers |
+| Click Transcript | Everything said in the last 24 hours, ready to copy |
+| Say "Friday, copy that" | Her last answer is copied, ready to paste |
 | Click Update | She checks for a newer version. Click it again to install, and she restarts herself |
 | Click Mic off | The microphone is fully off until you turn it on |
 | Click Quit, or say "Friday, shut down" | She closes completely |

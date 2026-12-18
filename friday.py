@@ -95,6 +95,10 @@ class Screen:
     def answered(self, name, text):
         print(f"{name}: {text}\n")
 
+    def copy_last(self):
+        """Put her last answer on the clipboard. False if this screen can't."""
+        return False
+
     def mic_level(self, level):
         """Loudness of the microphone, many times a second."""
 
@@ -356,6 +360,8 @@ class Brain:
             "anything that breaks that without saying it does. "
             + ("" if c["voice_engine"] else "A more human Irish voice, Saoirse, is free and "
                "ready to install: they open C:\\FRIDAY and double-click new_voice. ")
+            + "If they want a copy of what was said, the TRANSCRIPT button shows "
+            "everything, or they can say copy that. "
             + "Updates come from the UPDATE button in your window.\n"
             "What you receive was transcribed from speech, so allow for misheard words. "
             "If you can't tell what was meant, ask one short question.\n"
@@ -749,6 +755,8 @@ QUIT = re.compile(r"^(?:shut down|shutdown|go to sleep|goodbye|good bye)[.! ]*$"
 FORGET = re.compile(r"^(?:new conversation|start over|forget that)[.! ]*$", re.I)
 
 
+COPY = re.compile(r"^(?:please )?copy (?:that|it|this|what you (?:just )?said|your (?:last )?"
+                  r"answer)(?: for me| please)?[.! ]*$", re.I)
 DONE = re.compile(r"^(?:(?:no|ok|okay|thanks|thank you)[,. ]+)*(?:that's all|that is all|that's it|"
                   r"never ?mind|stop listening|i'm done|we're done)"
                   r"(?:[,. ]+(?:thanks|thank you|friday|for now))*[.! ]*$", re.I)
@@ -858,6 +866,11 @@ def run(cfg, screen=None):
                 screen.heard(command)
                 brain.session = None
                 answer = "Done. Clean slate."
+            elif COPY.match(command):
+                say("Copied. Just paste it." if screen.copy_last()
+                    else "There's nothing to copy yet.")
+                talking = cfg["conversation_seconds"] > 0
+                continue
             else:
                 if not talking:
                     screen.heard(command)

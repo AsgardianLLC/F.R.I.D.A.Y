@@ -16,6 +16,7 @@ import numpy as np
 import eyes
 import friday
 import pages
+import transcript
 import updater
 
 PATTERN = friday.wake_pattern(["friday"])
@@ -281,6 +282,51 @@ class BrainTest(unittest.TestCase):
                            ({"loggedIn": False}, False)]:
             brain = self.brain(f"print(json.dumps({status!r}))")
             self.assertEqual(brain.login_problem() is None, ok)
+
+
+class Transcript(unittest.TestCase):
+    def test_saved_conversations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "projects" / "C--FRIDAY-brain"
+            folder.mkdir(parents=True)
+            stamp = "[Thursday, December 17, 2026, 11:47 PM]"
+            now = friday.datetime.datetime.now(friday.datetime.timezone.utc)
+
+            def line(i, kind, text, **more):
+                when = (now + friday.datetime.timedelta(seconds=i - 600)).isoformat()
+                return json.dumps({"type": kind, "timestamp": when, "message": {"content": text},
+                                   "cwd": str(transcript.HERE / "brain"), **more})
+
+            part = lambda t: [{"type": "text", "text": t}]
+            (folder / "a.jsonl").write_text("\n".join([
+                "not json", line(1, "user", f"{stamp}\ncheck my site"),
+                line(2, "assistant", part("Let me look.")),
+                line(3, "user", [{"type": "tool_result", "content": "junk"}]),
+                line(4, "assistant", part("[open https://a.com]")),
+                line(5, "user", f"{stamp}\nHere is https://a.com as\nLOTS\n\n"
+                                "Now answer what I asked: check my site"),
+                line(6, "assistant", part("Two problems. One, ...")),
+                line(7, "user", f"{stamp} (follow-up)\nboys, dinner"),
+                line(8, "assistant", part("[ignore]")),
+                line(9, "user", [{"type": "image"}, *part(f"{stamp}\nHere's my screen. and this?")]),
+                line(10, "assistant", part("That's fine.")),
+            ]), encoding="utf-8")
+            (folder / "b.jsonl").write_text(line(1, "user", f"{stamp}\nnope", cwd="/else"))
+            with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=tmp):
+                saved = transcript.history()
+        self.assertEqual([e[1:] for e in saved], [
+            ("YOU", "check my site"), ("HER", "Two problems. One, ..."),
+            ("YOU", "and this?"), ("HER", "That's fine.")])
+        both = transcript.combine(saved, [(0, "F", "Thats fine"), (9e9, "YOU", "new")])
+        self.assertEqual(len(both), 5)
+        text = transcript.as_text(saved, "F.R.I.D.A.Y.")
+        self.assertIn("ME (", text)
+        self.assertIn("F.R.I.D.A.Y. (", text)
+
+    def test_copy_words(self):
+        for words in ["Copy that.", "copy what you said", "Please copy your last answer"]:
+            self.assertTrue(friday.COPY.match(words), words)
+        self.assertFalse(friday.COPY.match("copy that style for my thumbnail"))
 
 
 class Pages(unittest.TestCase):
