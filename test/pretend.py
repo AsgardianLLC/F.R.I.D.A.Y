@@ -25,6 +25,8 @@ def tone():
 
 
 class H(http.server.BaseHTTPRequestHandler):
+    wall = False
+
     def log_message(self, *_):
         pass
 
@@ -38,6 +40,13 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/wall":
+            H.wall = True
+            return self.out({})
+        if path == "/" and H.wall:   # signed out: does Vercel's own page open inside the app?
+            self.send_response(302)
+            self.send_header("Location", "https://vercel.com/login")
+            return self.end_headers()
         if path == "/hello":
             return self.out({"paired": True, "wake": "Friday", "fillers": [], "wait": 8})
         if path in phone_page.FILES:

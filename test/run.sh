@@ -28,5 +28,7 @@ adb shell settings put secure assist_screenshot_enabled 0
 adb shell input keyevent HOME; sleep 2
 echo "--- side button, screenshots off" >> $OUT/pretend.log
 adb shell input keyevent KEYCODE_ASSIST; sleep 18; shot 7_no_screenshot
+curl -s localhost:47997/wall; adb shell am force-stop $P
+adb shell am start -n $P/com.asgardian.friday.MainActivity; sleep 30; shot 8_sign_in
 adb logcat -d | grep -iE "AndroidRuntime|FATAL|VoiceInteraction|VoiceInput|chromium.*console|Assist" | grep -v AppsFilter | tail -80 > $OUT/log.txt
 exit 0
