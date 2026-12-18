@@ -98,7 +98,8 @@ def run(address, *what, seconds=45):
              "--no-default-browser-check", "--disable-extensions", "--disable-sync",
              "--mute-audio", "--hide-scrollbars", f"--user-data-dir={blank}",
              "--window-size=1280,2400", "--virtual-time-budget=12000", *what, address],
-            capture_output=True, timeout=seconds, creationflags=NO_WINDOW)
+            capture_output=True, timeout=seconds, creationflags=NO_WINDOW,
+            env={k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")})
     return out.stdout.decode("utf-8", "replace")
 
 

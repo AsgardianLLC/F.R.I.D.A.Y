@@ -4,6 +4,7 @@ The phone page is only served to this PC itself (127.0.0.1). Tailscale, a privat
 link between your own devices, carries it to your phone over HTTPS. A phone also has
 to be paired once with a code shown in her window.
 """
+import base64
 import hashlib
 import io
 import json
@@ -28,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 PORT = 47614
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MOST_SOUND = 16000 * 2 * 40  # 40 seconds
+MOST_PICTURE = 4_000_000     # a photo, as text
 
 
 class Pairing:
@@ -126,6 +128,10 @@ class Handler(BaseHTTPRequestHandler):
         name = host.rsplit(":", 1)[0]
         return name in ("127.0.0.1", "localhost") or name.endswith(".ts.net")
 
+    def origin_ok(self):
+        origin = self.headers.get("Origin") or ""
+        return urlsplit(origin).netloc == self.headers.get("Host", "")
+
     def paired(self):
         found = re.search(r"(?:^|;\s*)friday=([\w-]+)", self.headers.get("Cookie") or "")
         return bool(found) and self.link.pairing.knows(found[1])
@@ -143,18 +149,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.close_connection = True  # a refused body is never read as a new request
-        host = self.headers.get("Host") or ""
-        origin = self.headers.get("Origin") or ""
-        if (not self.host_ok() or urlsplit(origin).netloc != host
+        if (not self.host_ok() or not self.origin_ok()
                 or self.headers.get("X-Friday") != "1"):
             return self.reply(403)
         try:
             size = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return self.reply(400)
-        if not 0 <= size <= MOST_SOUND:
-            return self.reply(413)
         where = urlsplit(self.path)
+        if not 0 <= size <= (MOST_PICTURE if where.path == "/ask" else MOST_SOUND):
+            return self.reply(413)
         if where.path != "/pair" and not self.paired():
             return self.reply(401)
         body = self.rfile.read(size)
@@ -171,7 +175,9 @@ class Handler(BaseHTTPRequestHandler):
                     f"friday={token}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Strict"))
             if where.path == "/ask":
                 return self.reply(200, self.link.ask(str(data.get("text", ""))[:4000],
-                                                     bool(data.get("followup"))))
+                                                     bool(data.get("followup")),
+                                                     base64.b64decode(data.get("picture") or "",
+                                                                      validate=True)))
             if where.path == "/say":
                 sound = self.link.say(str(data.get("text", ""))[:900])
                 return self.reply(200, sound, "audio/wav") if sound else self.reply(204)
@@ -188,6 +194,9 @@ class Server(ThreadingHTTPServer):
 
 
 class PhoneLink:
+    handler = Handler
+    address = "127.0.0.1"
+
     def __init__(self, cfg, brain, ears, voice, screen, port=PORT, pairing=None):
         import friday
         self.friday = friday
@@ -195,10 +204,10 @@ class PhoneLink:
         self.voice, self.screen = voice, screen
         self.pairing = pairing or Pairing()
         self.pattern = friday.wake_pattern(cfg["wake_words"])
-        handler = type("PhoneHandler", (Handler,), {"link": self})
+        handler = type("PhoneHandler", (self.handler,), {"link": self})
         for attempt in range(20):  # the old version may still be closing
             try:
-                self.server = Server(("127.0.0.1", port), handler)
+                self.server = Server((self.address, port), handler)
                 break
             except OSError:
                 if attempt == 19:
@@ -230,19 +239,26 @@ class PhoneLink:
                 "done": bool(self.friday.DONE.match(command) or self.friday.QUIT.match(command)),
                 "unfinished": bool(command and self.friday.UNFINISHED.search(command))}
 
-    def ask(self, text, followup):
+    def ask(self, text, followup, photo=b""):
         if not text.strip():
             raise ValueError("nothing to ask")
+        if photo and photo[:2] != b"\xff\xd8":
+            raise ValueError("not a photo")
         if self.friday.FORGET.match(text):
             self.brain.session = None
             answer = "Done. Clean slate."
         else:
             quiet = self.friday.Screen()  # don't change what the PC's window is showing
             quiet.window = self.screen.window
-            answer = self.friday.answer_question(
-                self.brain, self.cfg, quiet, text,
-                lambda words, **more: self.brain.ask(words, followup=followup,
-                                                     picture=more.get("picture")))
+            cfg, photos = self.cfg, [photo] if photo else []
+            if photo:  # the question is about the photo, not the PC's screen
+                cfg = {**cfg, "see_screen": False}
+
+            def ask(words, **more):
+                picture = more.get("picture") or (photos.pop() if photos else None)
+                return self.brain.ask(words, followup=followup, picture=picture)
+
+            answer = self.friday.answer_question(self.brain, cfg, quiet, text, ask)
         if answer is None:
             return {"ignored": True}
         self.screen.heard(text)

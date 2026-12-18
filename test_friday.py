@@ -474,6 +474,34 @@ class Phone(unittest.TestCase):
             self.assertIn(part, headers["Set-Cookie"])
         return headers["Set-Cookie"].split(";")[0]
 
+    def test_a_photo_goes_with_the_question(self):
+        token = self.pairing.pair(self.pairing.new_code())
+        self.brain.ask.side_effect = None
+        self.brain.ask.return_value = "A cat."
+        with mock.patch.object(friday.eyes, "look") as look:
+            answer = self.link.ask("What am I looking at?", False, b"\xff\xd8photo")
+            look.assert_not_called()
+        self.assertEqual(answer["answer"], "A cat.")
+        self.assertEqual(self.brain.ask.call_args.kwargs["picture"], b"\xff\xd8photo")
+        self.assertRaises(ValueError, self.link.ask, "Look", False, b"<html>")
+        self.assertTrue(token)
+
+    def test_the_cloud_version_needs_its_key(self):
+        import http.client
+
+        import cloud
+        with mock.patch.object(cloud.Handler, "key", "right"), \
+                mock.patch.object(cloud.Link, "address", "127.0.0.1"):
+            link = cloud.Link(cloud.settings(), self.brain, self.ears, self.voice,
+                              friday.Screen(), port=0, pairing=self.pairing)
+            port = link.server.server_address[1]
+            for key, want in (("right", 200), ("wrong", 403), ("", 403), (None, 403)):
+                talk = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                talk.request("GET", "/hello", headers={"X-Friday-Key": key} if key is not None else {})
+                self.assertEqual(talk.getresponse().status, want)
+                talk.close()
+            link.close()
+
     def test_conversation(self):
         cookie = self.pair()
         sound = np.ones(16000, "<i2").tobytes()

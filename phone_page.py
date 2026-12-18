@@ -7,7 +7,7 @@ PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#080e14">
 <title>F.R.I.D.A.Y</title>
-<link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.json" crossorigin="use-credentials"><link rel="icon" href="/icon-192.png">
 <link rel="stylesheet" href="/style.css"></head>
 <body>
 <canvas id="light" aria-hidden="true"></canvas>
@@ -23,7 +23,8 @@ PAGE = """<!doctype html>
   </form>
   <section id="talk" aria-label="Conversation" tabindex="0"></section>
 </main>
-<footer><button id="mic">MIC OFF</button><button id="copy">COPY LAST</button></footer>
+<footer><button id="mic">MIC OFF</button><button id="show">SHOW HER</button><button id="copy">COPY LAST</button></footer>
+<input id="photo" type="file" accept="image/*" hidden>
 <script src="/app.js"></script>
 </body></html>
 """
@@ -83,6 +84,8 @@ let state='starting',message='',muted=false,loud=0,wantLoud=0;
 let audio=null,stream=null,node=null,analyser=null,source=null,lock=null;
 let lastAnswer='',run=0;                 // run: goes up to cancel whatever is under way
 let waitFrom=0,waitFor=0;
+let photo=null;                          // goes along with your next question
+const cloud='cloud' in document.body.dataset;   // true when she doesn't run on your PC
 
 function set(s,m){state=s;message=m||{starting:'CONNECTING',idle:`SAY "${me.wake.toUpperCase()}" OR TAP THE LIGHT`,
  listening:"GO AHEAD, I'M LISTENING",thinking:'THINKING',speaking:'TAP THE LIGHT TO STOP HER',
@@ -92,7 +95,7 @@ function set(s,m){state=s;message=m||{starting:'CONNECTING',idle:`SAY "${me.wake
 async function post(path,body,sound){
  const r=await fetch(path,{method:'POST',body:sound?body:JSON.stringify(body),credentials:'same-origin',
   headers:{'X-Friday':'1','Content-Type':sound?'application/octet-stream':'application/json'}});
- if(r.status===401){showPair();throw new Error('unpaired')}
+ if(r.status===401){if(cloud)location.reload();else showPair();throw new Error('unpaired')}
  return r}
 
 function add(who,text){const t=$('talk'),b=document.createElement('b'),p=document.createElement('p');
@@ -176,21 +179,22 @@ async function converse(startNow){
     if(!h.command){await say([`Yeah, ${me.boss}?`],mine);if(run!==mine)return;startNow=true;continue}
     text=h.command;
     if(h.unfinished){set('listening');const more=await words(7,mine);if(run!==mine)return;text=(text+' '+more).trim()}}
-   set('thinking');if(!talking)add('YOU',text);
-   const asking=post('/ask',{text,followup:talking}).then(async r=>{const a=await r.json();
+   const sent=photo;photo=null;$('show').textContent='SHOW HER';
+   set('thinking');if(!talking)add(sent?'YOU, WITH A PHOTO':'YOU',text);
+   const asking=post('/ask',{text,followup:talking&&!sent,picture:sent}).then(async r=>{const a=await r.json();
     if(!r.ok)throw new Error(a.error||'problem');return a});asking.catch(()=>{});
    let answer=await Promise.race([asking,new Promise(ok=>setTimeout(ok,6000))]);
    if(run!==mine)return;
    if(!answer&&!talking&&me.fillers.length){
     await say([me.fillers[Math.floor(Math.random()*me.fillers.length)]],mine);if(run!==mine)return;set('thinking')}
    answer=await asking;if(run!==mine)return;
-   if(answer.ignored){talking=false;continue}
-   if(talking)add('YOU',text);
+   if(answer.ignored){photo=sent;talking=false;continue}
+   if(talking)add(sent?'YOU, WITH A PHOTO':'YOU',text);
    lastAnswer=answer.answer;add(me.name,answer.answer);
    await say(answer.pieces,mine);if(run!==mine)return;
    talking=me.chat}
  }catch(e){if(run===mine&&e.message!=='unpaired'){run++;
-  set('error',navigator.onLine?"CAN'T REACH HER. IS THE PC ON? TAP TO RETRY":'PHONE IS OFFLINE. TAP TO RETRY')}}}
+  set('error',navigator.onLine?(cloud?'THAT DIDN\'T GO THROUGH. TAP TO RETRY':"CAN'T REACH HER. IS THE PC ON? TAP TO RETRY"):'PHONE IS OFFLINE. TAP TO RETRY')}}}
 
 async function openMic(){
  if(!audio){audio=new AudioContext({sampleRate:16000});await audio.audioWorklet.addModule('/worklet.js');
@@ -219,6 +223,14 @@ $('mic').onclick=()=>{if(!$('pair').hidden)return;if(muted||!stream)return begin
 $('copy').onclick=async()=>{if(!lastAnswer)return;try{await navigator.clipboard.writeText(lastAnswer);
  $('copy').textContent='COPIED'}catch{$('copy').textContent="COULDN'T COPY"}
  setTimeout(()=>$('copy').textContent='COPY LAST',1800)};
+async function shrink(file){                 // small enough to send, big enough to read
+ const p=await createImageBitmap(file),k=Math.min(1,1800/Math.max(p.width,p.height)),c=document.createElement('canvas');
+ c.width=Math.round(p.width*k);c.height=Math.round(p.height*k);c.getContext('2d').drawImage(p,0,0,c.width,c.height);
+ return c.toDataURL('image/jpeg',.85).split(',')[1]}
+$('show').onclick=()=>{if($('pair').hidden)$('photo').click()};
+$('photo').onchange=async()=>{const f=$('photo').files[0];$('photo').value='';if(!f)return;
+ try{photo=await shrink(f)}catch{set('error',"COULDN'T OPEN THAT PICTURE. TAP TO GO ON");return}
+ $('show').textContent='PHOTO READY';begin(true)};
 document.addEventListener('visibilitychange',()=>{   // never listens while hidden
  if(document.hidden){if(stream){closeMic();set('starting','TAP THE LIGHT TO START')}}});
 
@@ -229,11 +241,15 @@ $('pair').onsubmit=async e=>{e.preventDefault();
  if(r&&r.ok){$('code').value='';start()}
  else set('error',r?'THAT CODE DIDN\'T WORK. GET A NEW ONE':"CAN'T REACH THE PC")};
 async function start(){
- try{const h=await (await fetch('/hello',{credentials:'same-origin'})).json();me={...me,...h};
+ if(cloud)set('starting','WAKING HER UP');
+ try{const r=await fetch('/hello',{credentials:'same-origin'}),h=await r.json();
+  if(h.setup)return set('error',h.setup);
+  if(!r.ok)throw new Error(h.error);
+  me={...me,...h};
   $('name').textContent=me.name;
   if(!h.paired)return showPair();
   $('pair').hidden=true;$('talk').hidden=false;set('starting','TAP THE LIGHT TO START')
- }catch{set('error',"CAN'T REACH HER. IS THE PC ON?")}}
+ }catch{set('error',cloud?"SHE DIDN'T WAKE UP. REFRESH THE PAGE":"CAN'T REACH HER. IS THE PC ON?")}}
 
 // ---------------------------------------------------------------- her light
 const canvas=$('light'),g=canvas.getContext('2d'),N=1500,pts=[];

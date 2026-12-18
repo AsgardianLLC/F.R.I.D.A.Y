@@ -111,3 +111,7 @@ Double-click `setup.bat` again. It skips packages you already have and reruns th
 ## Credits
 
 The default voice is Jenny (Dioco), from the Jenny TTS dataset by Dioco.
+
+## On your phone with the PC off
+
+`cloud.py` runs her in a private Vercel project instead of on this PC. It uses the same Claude subscription and the same listening model, with Jenny's voice. Each copy of her keeps its own conversations.
