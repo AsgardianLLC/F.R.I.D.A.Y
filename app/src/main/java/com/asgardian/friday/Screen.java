@@ -1,6 +1,8 @@
 package com.asgardian.friday;
 
 import android.graphics.Bitmap;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 
 import java.io.ByteArrayOutputStream;
@@ -9,6 +11,7 @@ import java.io.ByteArrayOutputStream;
 final class Screen {
     private static String picture;
     private static long at;
+    private static Runnable waiting;
 
     private Screen() { }
 
@@ -22,6 +25,11 @@ final class Screen {
         small.compress(Bitmap.CompressFormat.JPEG, 85, out);
         picture = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
         at = System.currentTimeMillis();
+        if (waiting != null) new Handler(Looper.getMainLooper()).post(waiting);
+    }
+
+    static synchronized void arrived(Runnable then) {
+        waiting = then;
     }
 
     static synchronized void forget() {

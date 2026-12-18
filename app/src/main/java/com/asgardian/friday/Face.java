@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -35,6 +36,7 @@ abstract class Face extends Activity {
     protected WebView web;
     protected LinearLayout box;
     private Uri home;
+    private boolean ready;  // her page has loaded and can be handed things
     private ValueCallback<Uri[]> picking;
     private PermissionRequest waiting;
 
@@ -108,7 +110,7 @@ abstract class Face extends Activity {
 
     /** Give her page the picture of the screen, if the side button just took one. */
     protected void handOver() {
-        if (web.getUrl() == null || !hers(Uri.parse(web.getUrl()))) return;
+        if (!ready) return;  // still loading: onPageFinished will do it
         String picture = Screen.take();
         if (picture != null) web.evaluateJavascript("window.fridayScreen&&fridayScreen('" + picture + "')", null);
     }
@@ -126,8 +128,13 @@ abstract class Face extends Activity {
             return true;
         }
 
+        @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+            ready = false;
+        }
+
         @Override public void onPageFinished(WebView view, String url) {
             CookieManager.getInstance().flush();
+            ready = hers(Uri.parse(url));
             handOver();
         }
     }
@@ -192,10 +199,12 @@ abstract class Face extends Activity {
     @Override protected void onResume() {
         super.onResume();
         web.onResume();
+        Screen.arrived(this::handOver);  // it can come a moment after she opens
         handOver();
     }
 
     @Override protected void onPause() {
+        Screen.arrived(null);
         web.onPause();  // the page sees it's hidden and turns the mic off
         super.onPause();
     }
