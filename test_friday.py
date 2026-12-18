@@ -1,0 +1,373 @@
+"""Tests for the parts that need no mic, speakers or Claude account."""
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+import friday
+import updater
+
+PATTERN = friday.wake_pattern(["friday"])
+
+
+class Wake(unittest.TestCase):
+    def test_called(self):
+        for said, want in [
+            ("Hey Friday, what's the time?", "what's the time?"),
+            ("Hey, Friday. Tell me a joke.", "Tell me a joke."),
+            ("hay friday what is 2 plus 2", "what is 2 plus 2"),
+            ("Okay so, hey Friday! Shut down.", "Shut down."),
+            ("Hey Friday.", ""),
+            ("Friday.", ""),
+            ("Friday, what's the weather?", "what's the weather?"),
+            ("Friday what time is it", "what time is it"),
+            ("Friday is it raining?", "is it raining?"),
+            ("Um, Friday, tell me a joke", "tell me a joke"),
+            ("Friday, is my site down?", "is my site down?"),
+        ]:
+            self.assertEqual(friday.command_after_wake(said, PATTERN), want)
+
+    def test_not_called(self):
+        for said in ["I work Friday.", "See you Friday, hey?", "Friday night we're busy",
+                     "Friday is my day off", "Friday the 13th is on", "Friday's shift is long",
+                     "Are you off this Friday?", "Friday at noon", "They Friday", "",
+                     "Hey Fridays are great"]:
+            self.assertIsNone(friday.command_after_wake(said, PATTERN))
+
+    def test_jarvis(self):
+        p = friday.wake_pattern(["jarvis"])
+        self.assertEqual(friday.command_after_wake("Jarvis, hello", p), "hello")
+
+
+class FakeEars:
+    """Plays back a script. A number is that much silence; text is speech."""
+
+    def __init__(self, script):
+        self.script = iter(script)
+
+    def flush(self):
+        pass
+
+    close = flush
+
+    def next_phrase(self, timeout=None):
+        said = next(self.script, "hey friday shut down" if timeout is None else None)
+        return said
+
+    def transcribe(self, audio):
+        return audio
+
+
+class Conversation(unittest.TestCase):
+    def talk(self, script, answers=None, **settings):
+        asked, spoken = [], []
+        brain = mock.Mock(session=None, problem="")
+        brain.login_problem.return_value = None
+        answers = answers or {}
+
+        def ask(text, followup=False):
+            asked.append((text, followup))
+            return answers.get(text, "ok")
+        brain.ask.side_effect = ask
+        voice = mock.Mock()
+        voice.say.side_effect = spoken.append
+        cfg = dict(friday.DEFAULTS, **settings)
+        with mock.patch.object(friday, "Brain", return_value=brain), \
+                mock.patch.object(friday, "Voice", return_value=voice), \
+                mock.patch.object(friday, "Ears", return_value=FakeEars(script)), \
+                mock.patch("builtins.print"):
+            friday.run(cfg)
+        return asked, spoken
+
+    def test_wake_once_then_chat(self):
+        asked, _ = self.talk(["hey friday hi", "how are you", "", "tell me more", None,
+                              "just talking to the kids", "hey friday again"])
+        self.assertEqual(asked, [("hi", False), ("how are you", True),
+                                 ("tell me more", True), ("again", False)])
+
+    def test_done_words(self):
+        for words in ["That's all.", "No, that's all, thanks.", "Never mind.", "Okay, that's it."]:
+            asked, _ = self.talk(["hey friday hi", words, "not for her"])
+            self.assertEqual(asked, [("hi", False)], words)
+        self.assertIsNone(friday.DONE.match("that's all I know about it, what else?"))
+
+    def test_background_talk_is_ignored(self):
+        asked, spoken = self.talk(["hey friday hi", "boys dinner", "more chatter"],
+                                  {"boys dinner": "[ignore]"})
+        self.assertEqual(len(asked), 2)
+        self.assertNotIn("[ignore]", spoken)
+
+    def test_turned_off(self):
+        asked, _ = self.talk(["hey friday hi", "how are you"], conversation_seconds=0)
+        self.assertEqual(asked, [("hi", False)])
+
+
+class Listening(unittest.TestCase):
+    def feed(self, seg, level, seconds):
+        rng = np.random.default_rng(1)
+        found = []
+        for _ in range(int(seconds * friday.RATE / friday.BLOCK)):
+            out = seg.feed(rng.normal(0, level, friday.BLOCK).astype(np.float32))
+            if out is not None:
+                found.append(out)
+        return found
+
+    def test_one_phrase(self):
+        seg = friday.Segmenter()
+        self.assertEqual(self.feed(seg, 0.002, 2), [])
+        self.assertEqual(self.feed(seg, 0.05, 1.5), [])
+        found = self.feed(seg, 0.002, 1.5)
+        self.assertEqual(len(found), 1)
+        self.assertGreater(len(found[0]) / friday.RATE, 1.5)
+
+    def test_pause_does_not_split(self):
+        seg = friday.Segmenter()
+        self.feed(seg, 0.05, 1)
+        self.assertEqual(self.feed(seg, 0.002, 0.5), [])
+        self.feed(seg, 0.05, 1)
+        self.assertEqual(len(self.feed(seg, 0.002, 1.5)), 1)
+
+    def test_click_ignored(self):
+        seg = friday.Segmenter()
+        self.feed(seg, 0.05, 0.09)
+        self.assertEqual(self.feed(seg, 0.002, 2), [])
+
+    def test_steady_noise_is_learned(self):
+        seg = friday.Segmenter()
+        self.feed(seg, 0.02, 26)
+        self.assertGreater(seg.threshold, 0.02)
+        self.assertEqual(self.feed(seg, 0.02, 30), [])
+
+
+class Speaking(unittest.TestCase):
+    def test_markup(self):
+        self.assertEqual(
+            friday.speakable("## Hi\n- **Bold** [site](https://a.b)\n1. `x`"),
+            "Hi Bold site x")
+
+    def test_name_is_said_as_a_word(self):
+        for text, want in [
+            ("F.R.I.D.A.Y. here.", "Friday here."),
+            ("This is F.R.I.D.A.Y. Can you hear me?", "This is Friday. Can you hear me?"),
+            ("I'm F.R.I.D.A.Y.", "I'm Friday."),
+            ("F.R.I.D.A.Y.'s fine in the U.S. too", "Friday's fine in the U.S. too"),
+        ]:
+            self.assertEqual(friday.speakable(text, "F.R.I.D.A.Y."), want)
+
+    def test_effect(self):
+        audio = np.random.default_rng(0).uniform(-1, 1, 22050).astype(np.float32)
+        out = friday.suit_effect(audio, 22050, 0.2)
+        self.assertEqual(out.shape, audio.shape)
+        self.assertLessEqual(np.abs(out).max(), 0.951)
+        self.assertIs(friday.suit_effect(audio, 22050, 0), audio)
+
+
+@unittest.skipIf(os.name == "nt", "uses a Unix stand-in for Claude")
+class BrainTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        here = mock.patch.object(friday, "HERE", Path(self.tmp.name))
+        here.start()
+        self.addCleanup(here.stop)
+
+    def brain(self, body):
+        fake = Path(self.tmp.name) / "claude"
+        fake.write_text(f"#!{sys.executable}\nimport sys, os, json\n{body}\n")
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        return friday.Brain(dict(friday.DEFAULTS), str(fake))
+
+    def test_conversation_and_no_key(self):
+        brain = self.brain(
+            "json.dump({'session_id': 's1', 'result': json.dumps("
+            "{'args': sys.argv[1:], 'said': sys.stdin.read(),"
+            " 'key': os.environ.get('ANTHROPIC_API_KEY')})}, sys.stdout)")
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fake"}):
+            first = json.loads(brain.ask('what\'s 5 & 6 "quoted" %PATH%?'))
+            second = json.loads(brain.ask("and then?"))
+        self.assertIsNone(first["key"])
+        self.assertIn('5 & 6 "quoted" %PATH%', first["said"])
+        self.assertNotIn("--bare", first["args"])
+        self.assertNotIn("--resume", first["args"])
+        self.assertEqual(second["args"][-2:], ["--resume", "s1"])
+
+    def test_web_and_notes(self):
+        brain = self.brain("json.dump({'result': json.dumps(sys.argv[1:])}, sys.stdout)")
+        args = json.loads(brain.ask("hi"))
+        self.assertEqual(args[args.index("--tools") + 1], "")
+        self.assertIn("no web access", brain.prompt_file.read_text())
+        brain.cfg["web_search"] = True
+        (friday.HERE / "about_me.txt").write_text("- I own Asgardian")
+        args = json.loads(brain.ask("hi"))
+        self.assertEqual(args[args.index("--tools") + 1], "WebSearch,WebFetch")
+        prompt = brain.prompt_file.read_text()
+        self.assertIn("I own Asgardian", prompt)
+        self.assertIn("open web pages", prompt)
+        self.assertIn("Your replies are read out loud", prompt)
+
+    def test_failure_is_spoken(self):
+        brain = self.brain("sys.stderr.write('limit reached'); sys.exit(1)")
+        self.assertIn("couldn't", brain.ask("hi"))
+        self.assertIsNone(brain.session)
+
+    def test_lighter_model_steps_in(self):
+        brain = self.brain(
+            "m = sys.argv[sys.argv.index('--model') + 1]\n"
+            "if m == 'opus': sys.exit('not available')\n"
+            "json.dump({'result': m}, sys.stdout)")
+        self.assertEqual(brain.ask("hi"), "sonnet")
+
+    def test_says_something_when_slow(self):
+        slow = mock.Mock()
+        slow.ask.side_effect = lambda *a, **k: friday.time.sleep(0.1) or "answer"
+        said = []
+        self.assertEqual(friday.ask_aloud(slow, said.append, "q", False, 0.01), "answer")
+        self.assertEqual(len(said), 1)
+        self.assertEqual(friday.ask_aloud(slow, said.append, "q", False, 5), "answer")
+        self.assertEqual(len(said), 1)
+
+    def test_login(self):
+        for status, ok in [({"loggedIn": True, "authMethod": "claude.ai"}, True),
+                           ({"loggedIn": True, "authMethod": "api_key"}, False),
+                           ({"loggedIn": False}, False)]:
+            brain = self.brain(f"print(json.dumps({status!r}))")
+            self.assertEqual(brain.login_problem() is None, ok)
+
+
+class Phrases(unittest.TestCase):
+    def test_split(self):
+        text = ("Sure thing, boss. Version 3.5 costs $4.99 at example.com today! Want it? "
+                + "This sentence is here to make the reply long enough to split again. " * 5)
+        parts = friday.phrases(text)
+        self.assertGreater(len(parts), 2)
+        self.assertEqual(" ".join(parts), text.strip())
+        self.assertTrue(any("3.5 costs $4.99 at example.com" in p for p in parts))
+        self.assertEqual(friday.phrases("No full stop"), ["No full stop"])
+
+
+@unittest.skipIf(os.name == "nt", "uses a Unix stand-in for the voice")
+class NaturalVoiceTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        shutil.copy(Path(friday.__file__).with_name("voice_server.py"), self.home)
+        (self.home / ".voice/bin").mkdir(parents=True)
+        python = self.home / ".voice/bin/python"
+        python.write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n')
+        python.chmod(0o755)
+        (self.home / "kittenml.py").write_text(
+            "import numpy as np\n"
+            "print('noise on the way in')\n"
+            "class KittenTTS:\n"
+            "    sample_rate = 24000\n"
+            "    def __init__(self, name): pass\n"
+            "    def generate(self, text, voice, preset=None):\n"
+            "        print('more noise')\n"
+            "        assert voice == 'Saoirse'\n"
+            "        if 'explode' in text: raise ValueError('boom')\n"
+            "        return np.ones((1, len(text) * 1600), np.float32) * 0.1\n")
+        here = mock.patch.object(friday, "HERE", self.home)
+        here.start()
+        self.addCleanup(here.stop)
+        self.voice = friday.NaturalVoice(dict(friday.DEFAULTS))
+        self.addCleanup(self.voice.close)
+
+    def test_speaks_every_word(self):
+        text = "Hello there. " * 40
+        total = sum(len(a) - 2880 for _, a in self.voice.speak(text.strip()))
+        self.assertEqual(total, sum(map(len, friday.phrases(text))) * 1600)
+
+    def test_common_lines_are_kept(self):
+        list(self.voice.speak(friday.COMMON[0]))
+        self.assertEqual(self.voice.make(friday.COMMON[0])[1], 0.0)
+
+    def test_errors_surface(self):
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            self.voice.make("explode")
+
+    def test_falls_back(self):
+        v = friday.Voice.__new__(friday.Voice)
+        v.cfg, v.screen, v.natural = self.voice.cfg, friday.Screen(), self.voice
+        v.piper, spoken = None, []
+        v.say_windows = spoken.append
+        with mock.patch.dict(sys.modules, sounddevice=mock.MagicMock()), \
+                mock.patch("builtins.print"):
+            v.say("explode")
+        self.assertEqual(spoken, ["explode"])
+        self.assertIsNone(v.natural)
+
+
+class Updates(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home, self.down = Path(tmp.name) / "home", Path(tmp.name) / "down"
+        self.home.mkdir()
+        self.down.mkdir()
+        (self.home / "version.txt").write_text("7")
+        (self.home / "friday.py").write_text("old = 1")
+        (self.home / "about_me.txt").write_text("mine")
+        (self.home / "config.json").write_text('{"call_me": "chief"}')
+        here = mock.patch.object(updater, "HERE", self.home)
+        here.start()
+        self.addCleanup(here.stop)
+        now = mock.patch.object(updater, "current", lambda: 7)
+        now.start()
+        self.addCleanup(now.stop)
+
+    def zip(self, version, **extra):
+        files = {"friday.py": "new = 1", "friday_app.py": "", "updater.py": "",
+                 "version.txt": str(version), "about_me.txt": "theirs",
+                 "config.json": '{"call_me": "boss", "added": 1}', **extra}
+        path = self.down / f"FRIDAY{version}.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            for name, text in files.items():
+                z.writestr(name if "/" in name else f"FRIDAY/{name}", text)
+        return path
+
+    def test_newest_download_wins(self):
+        for v in (6, 8, 9):
+            self.zip(v)
+        (self.down / "FRIDAY10.zip").write_text("not a zip")
+        self.assertEqual(updater.from_downloads(self.down)["version.txt"], b"9")
+
+    def test_nothing_newer(self):
+        self.zip(7)
+        self.assertIsNone(updater.from_downloads(self.down))
+
+    def test_install_keeps_your_things(self):
+        files = updater.read_zip(self.zip(8).read_bytes())
+        updater.install(files, self.home)
+        self.assertEqual((self.home / "friday.py").read_text(), "new = 1")
+        self.assertEqual((self.home / "about_me.txt").read_text(), "mine")
+        self.assertEqual(json.loads((self.home / "config.json").read_text()),
+                         {"call_me": "chief", "added": 1})
+        self.assertEqual((self.home / "previous" / "friday.py").read_text(), "old = 1")
+
+    def test_bad_updates_refused(self):
+        with self.assertRaises(SyntaxError):
+            updater.read_zip(self.zip(8, **{"friday.py": "def ("}).read_bytes())
+        files = updater.read_zip(self.zip(8, **{"../evil.py": "x", "FRIDAY/run.exe": "x"})
+                                 .read_bytes())
+        self.assertFalse({"evil.py", "run.exe"} & set(files))
+
+    def test_github(self):
+        good = self.zip(8).read_bytes()
+        with mock.patch.object(updater, "download", side_effect=[b"8", good]):
+            self.assertEqual(updater.find({"update_from": "a/b"})[:2], (8, "GITHUB"))
+        with mock.patch.object(updater, "download", side_effect=[b"7", b"7"]), \
+                mock.patch.object(updater, "from_downloads", return_value=None):
+            self.assertIsNone(updater.find({"update_from": "a/b"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

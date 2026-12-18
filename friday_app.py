@@ -1,0 +1,671 @@
+"""F.R.I.D.A.Y.'s window. She keeps listening when it's hidden.
+
+  pythonw friday_app.py            open her
+  pythonw friday_app.py --hidden   start in the background (used at sign-in)
+"""
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
+import traceback
+
+import numpy as np
+
+import friday
+import updater
+
+PORT = 47613  # only reachable from this PC; lets a second click reopen the window
+HELLO = b"friday-show"
+CLOSE = b"friday-stop"  # sent by new_voice.py before it restarts her
+
+BACKGROUND = np.array([8, 14, 20], np.float32)
+PANEL = np.array([20, 48, 64], np.float32)
+LINE = np.array([46, 107, 125], np.float32)
+TEXT, SOFT, FAINT = "#d8f8ff", "#7fb9c6", "#4d8090"
+COLORS = {
+    "starting": (46, 107, 125),
+    "idle": (46, 205, 200),
+    "listening": (0, 229, 255),
+    "followup": (0, 229, 255),
+    "thinking": (226, 166, 62),
+    "speaking": (40, 232, 180),
+    "muted": (74, 92, 102),
+    "error": (214, 72, 72),
+}
+
+
+def already_running():
+    """Ask a running copy to show itself. True if there was one."""
+    try:
+        with socket.create_connection(("127.0.0.1", PORT), timeout=1) as s:
+            s.sendall(HELLO)
+            return s.recv(2) == b"ok"
+    except OSError:
+        return False
+
+
+class AppScreen(friday.Screen):
+    """Holds what she's doing. Her thread writes it and the window reads it."""
+
+    def __init__(self):
+        super().__init__()
+        self.state = "starting"
+        self.you = ""
+        self.reply = ""
+        self.mic = 0.0
+        self.wants_attention = False
+        self.words = ([], 0.0, 0.0)
+        self.window = (0.0, 0.0)
+        self.talked = []  # this session's conversation, kept in memory only
+
+    def status(self, state):
+        self.state = state
+        if state in ("listening", "thinking"):
+            self.wants_attention = True
+
+    def waiting(self, seconds):
+        self.window = (time.monotonic(), seconds)
+
+    def time_left(self):
+        """How much of her waiting time is left, 1 down to 0."""
+        began, seconds = self.window
+        return max(0.0, 1 - (time.monotonic() - began) / seconds) if seconds else 0.0
+
+    def heard(self, text):
+        self.you, self.reply = text, ""
+        self.talked = [*self.talked[-11:], ("YOU", text)]
+
+    def answered(self, name, text):
+        self.reply = friday.speakable(text)
+        self.talked = [*self.talked[-11:], (name, self.reply)]
+
+    def mic_level(self, level):
+        self.mic = max(level, self.mic * 0.85)
+
+    def voice_levels(self, levels, seconds):
+        self.words = (levels, seconds, time.monotonic())
+
+    def spoken(self):
+        """How far through the current sentence she is, 0 to 1."""
+        _, seconds, began = self.words
+        return min(1.0, (time.monotonic() - began) / seconds) if seconds else 0.0
+
+    def loudness(self):
+        if self.state == "speaking":
+            levels, seconds, began = self.words
+            i = int((time.monotonic() - began) / seconds * len(levels)) if seconds else -1
+            return min(1.0, levels[i] * 5) if 0 <= i < len(levels) else 0.0
+        if self.state in ("idle", "listening", "followup"):
+            return min(1.0, self.mic * 8)
+        return 0.0
+
+
+class Light:
+    """Her shape: an endless knot of light, wrapped in mist, that moves as she talks."""
+
+    def __init__(self, size):
+        self.size = size
+        rng = np.random.default_rng(3)
+        n = int(3600 * max(1, size / 400) ** 1.5)
+        self.along = np.linspace(0, 2 * np.pi, n, endpoint=False)
+        # Most points hug the strand. The rest drift away from it as mist.
+        self.drift = rng.normal(0, 1, (3, n)) * np.where(rng.random(n) < 0.6, 0.025, 0.13)
+        self.shine = rng.uniform(0.35, 1.0, n)
+        offsets = np.arange(-2, 3)
+        self.dx, self.dy = (a.ravel() for a in np.meshgrid(offsets, offsets))
+        # For the mist: draw it small, then enlarge it smoothly.
+        self.small = small = max(24, size // 8)
+        at = (np.arange(size) + 0.5) / size * small - 0.5
+        low = np.clip(np.floor(at).astype(int), 0, small - 2)
+        part = np.clip(at - low, 0, 1)
+        self.enlarge = np.zeros((size, small), np.float32)
+        self.enlarge[np.arange(size), low] = 1 - part
+        self.enlarge[np.arange(size), low + 1] = part
+        edge = np.clip(np.minimum(np.arange(size), np.arange(size)[::-1]) / (size * 0.12), 0, 1)
+        self.edge = np.outer(edge, edge).astype(np.float32)
+        self.angle = 0.0
+        self.clock = 0.0
+
+    def frame(self, backdrop, color, loud, speed, dt):
+        self.angle += dt * speed
+        self.clock += dt * (1 + 1.5 * loud)
+        size, t, a = self.size, self.clock, self.along
+        wave = 0.05 + 0.22 * loud
+        ring = 1 + 0.42 * np.cos(5 * a) + wave * np.sin(9 * a + 2.6 * t)
+        spread = 1 + 1.6 * loud
+        x = ring * np.cos(3 * a) + self.drift[0] * spread
+        z = ring * np.sin(3 * a) + self.drift[1] * spread
+        y = 0.62 * np.sin(5 * a) + wave * np.sin(7 * a - 2.1 * t) + self.drift[2] * spread
+        c, s = np.cos(self.angle), np.sin(self.angle)
+        x, z = x * c + z * s, z * c - x * s
+        lean = 0.95 + 0.12 * np.sin(0.5 * t)
+        y, z = y * np.cos(lean) - z * np.sin(lean), y * np.sin(lean) + z * np.cos(lean)
+        depth = np.clip((z + 1.6) / 3.2, 0, 1)
+        scale = size * 0.26 * (1 + 0.16 * (depth - 0.5))
+        sx, sy = size / 2 + x * scale, size / 2 + y * scale
+        flow = 0.65 + 0.35 * np.sin(2 * a - 1.8 * t)
+        bright = (0.14 + 1.15 * depth ** 1.6) * self.shine * flow * (0.7 + 0.8 * loud)
+
+        ix, iy = np.rint(sx).astype(int), np.rint(sy).astype(int)
+        gx, gy = ix[:, None] + self.dx, iy[:, None] + self.dy
+        width = 0.55 + 0.45 * depth[:, None] * size / 400
+        glow = np.exp(-((gx - sx[:, None]) ** 2 + (gy - sy[:, None]) ** 2)
+                      / (2 * width ** 2)) * bright[:, None]
+        keep = (gx >= 0) & (gx < size) & (gy >= 0) & (gy < size)
+        light = np.bincount((gy * size + gx)[keep], glow[keep], minlength=size * size)
+        light = light.reshape(size, size).astype(np.float32)
+
+        m = self.small
+        mx = np.clip((sx * m / size).astype(int), 0, m - 1)
+        my = np.clip((sy * m / size).astype(int), 0, m - 1)
+        mist = np.bincount(my * m + mx, bright, minlength=m * m).reshape(m, m)
+        for _ in range(3):
+            mist = (mist + np.roll(mist, 1, 0) + np.roll(mist, -1, 0)) / 3
+            mist = (mist + np.roll(mist, 1, 1) + np.roll(mist, -1, 1)) / 3
+        mist = self.enlarge @ mist.astype(np.float32) @ self.enlarge.T
+        mist *= 0.17 * self.edge
+
+        total = np.minimum(mist + light, 2.2)[..., None]
+        image = backdrop + total * color + np.clip(total - 0.75, 0, 1) * 130
+        return np.clip(image, 0, 255).astype(np.uint8)
+
+
+def backdrop(width, height, panels, zoom):
+    """Near-black slate with a faint grid, and see-through panels with thin outlines."""
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    far = np.hypot((xx - width / 2) / width, (yy - height * 0.45) / height)
+    image = BACKGROUND + np.clip(1 - far * 1.6, 0, 1)[..., None] * np.array([6, 22, 30])
+    step = max(8, int(30 * zoom))
+    image[::step] += LINE * 0.07
+    image[:, ::step] += LINE * 0.07
+    for x1, y1, x2, y2 in panels:
+        area = image[y1:y2, x1:x2]
+        area[:] = area * 0.5 + PANEL * 0.5
+        for edge in (image[y1, x1:x2], image[y2 - 1, x1:x2],
+                     image[y1:y2, x1], image[y1:y2, x2 - 1]):
+            edge[:] = LINE
+    image[0], image[-1], image[:, 0], image[:, -1] = LINE, LINE, LINE, LINE
+    return image.astype(np.float32)
+
+
+def ppm(image):
+    h, w = image.shape[:2]
+    return b"P6 %d %d 255\n" % (w, h) + image.tobytes()
+
+
+class App:
+    def __init__(self, cfg, hidden=False):
+        self.cfg = cfg
+        self.screen = AppScreen()
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.root.title(cfg["name"])
+        self.root.overrideredirect(True)
+        self.root.configure(bg="#070a12")
+        self.zoom = max(1.0, self.root.winfo_fpixels("1i") / 96)
+        self.canvas = tk.Canvas(self.root, highlightthickness=0, bg="#070a12")
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<Button-1>", self.press)
+        self.canvas.bind("<B1-Motion>", self.drag)
+        self.canvas.bind("<ButtonRelease-1>", self.release)
+        self.root.bind("<Escape>", lambda _: self.hide())
+        self.root.protocol("WM_DELETE_WINDOW", self.hide)
+        self.full = False
+        self.small = False  # the little card she uses when she pops up by herself
+        self.visible = False
+        self.came_by_itself = False
+        self.quiet_since = time.monotonic()
+        self.place = None
+        self.grab = None
+        self.color = np.array(COLORS["starting"], np.float32)
+        self.loud = 0.0
+        self.last = time.monotonic()
+        self.show_requested = threading.Event()
+        self.worker = None
+        self.quit_at = None
+        self.notice = ("", 0.0)  # a message shown in place of the status for a while
+        self.update = None
+        self.updating = False
+        self.layout()
+        if not hidden:
+            self.show()
+        threading.Thread(target=self.answer_door, daemon=True).start()
+        self.start_worker()
+        self.tick()
+
+    # -------------------------------------------------------- her own thread
+
+    def start_worker(self):
+        self.screen.state = "starting"
+        self.worker = threading.Thread(target=self.work, daemon=True)
+        self.worker.start()
+
+    def work(self):
+        try:
+            friday.run(self.cfg, self.screen)
+            self.screen.quit.set()
+        except Exception as error:
+            # Errors only. What you say is never written to this file.
+            with open(friday.HERE / "friday.log", "a", encoding="utf-8") as log:
+                log.write(time.strftime("%Y-%m-%d %H:%M:%S\n") + traceback.format_exc())
+            self.screen.you = ""
+            self.screen.reply = f"{error}"
+            self.screen.state = "error"
+            self.screen.wants_attention = True
+
+    def answer_door(self):
+        """Reopen the window when her icon is clicked a second time."""
+        try:
+            door = socket.create_server(("127.0.0.1", PORT))
+        except OSError:
+            return
+        while True:
+            try:
+                visitor, _ = door.accept()
+                with visitor:
+                    visitor.settimeout(1)
+                    asked = visitor.recv(len(HELLO))
+                    if asked == HELLO:
+                        visitor.sendall(b"ok")
+                        self.show_requested.set()
+                    elif asked == CLOSE:
+                        visitor.sendall(b"ok")
+                        self.quit()
+            except OSError:
+                continue
+
+    # ------------------------------------------------------------ the window
+
+    def px(self, n):
+        return int(n * self.zoom)
+
+    def layout(self):
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        px = self.px
+        if self.full:
+            self.w, self.h, x, y = sw, sh, 0, 0
+        else:
+            want = (380, 470) if self.small else (940, 560)
+            self.w, self.h = min(px(want[0]), sw - px(40)), min(px(want[1]), sh - px(80))
+            x, y = sw - self.w - px(20), sh - self.h - px(60)
+            if self.place and not self.small:
+                x, y = self.place
+        self.root.geometry(f"{self.w}x{self.h}+{x}+{y}")
+        big = 1.35 if self.full else 1
+        self.code = lambda n, *style: ("Consolas", int(n * big), *style)
+        self.plain = lambda n, *style: ("Bahnschrift", int(n * big), *style)
+        self.canvas.delete("all")
+        self.shown = self.shown_talk = self.shown_clock = None
+        (self.layout_card if self.small else self.layout_wide)(px, big)
+        self.layout_buttons(px)
+
+    def place_light(self, size, x, y, panels):
+        back = backdrop(self.w, self.h, panels, self.zoom)
+        self.light = Light(size)
+        self.ox, self.oy = x, y
+        self.patch = back[y:y + size, x:x + size]
+        self.back_photo = tk.PhotoImage(data=ppm(np.clip(back, 0, 255).astype(np.uint8)))
+        self.light_photo = tk.PhotoImage(width=size, height=size)
+        self.canvas.create_image(0, 0, image=self.back_photo, anchor="nw")
+        self.canvas.create_image(x, y, image=self.light_photo, anchor="nw")
+
+    def label(self, x, y, text="", font=None, fill=FAINT, anchor="nw", **more):
+        return self.canvas.create_text(x, y, text=text, font=font or self.code(9),
+                                       fill=fill, anchor=anchor, **more)
+
+    def status_bar(self, x1, y1, x2, y2):
+        """A thin bar: fills as she speaks, sweeps while she thinks."""
+        self.bar = (x1, y1, x2, y2)
+        self.canvas.create_rectangle(x1, y1, x2, y2, outline="#2e6b7d", fill="#0b1820")
+        self.bar_fill = self.canvas.create_rectangle(x1, y1, x1, y2, outline="", fill="#1cd8a4")
+
+    def layout_card(self, px, big):
+        size = px(250)
+        self.place_light(size, (self.w - size) // 2, px(34), [])
+        self.label(px(16), px(14), self.cfg["name"], self.code(11, "bold"), TEXT)
+        mid, y = self.w // 2, px(34) + size
+        self.status_bar(px(40), y, self.w - px(40), y + px(5))
+        self.t_status = self.label(mid, y + px(12), anchor="n", fill=SOFT)
+        self.t_reply = self.label(mid, y + px(36), font=self.plain(11), fill=TEXT,
+                                  anchor="n", width=self.w - px(40), justify="center")
+        self.talk_box = None
+
+    def layout_wide(self, px, big):
+        g = px(16)
+        top, bottom = px(48), self.h - px(46)
+        left = int(px(190) * big)
+        right = int(px(270) * big)
+        boxes = {"time": (g, top, g + left, top + int(px(104) * big))}
+        y = boxes["time"][3] + g
+        boxes["mic"] = (g, y, g + left, y + int(px(116) * big))
+        y = boxes["mic"][3] + g
+        boxes["info"] = (g, y, g + left, y + int(px(128) * big))
+        boxes["talk"] = (self.w - g - right, top, self.w - g, bottom)
+        x1, x2 = g + left + g, self.w - g - right - g
+        bar_y = bottom - int(px(52) * big)
+        size = min(x2 - x1, bar_y - top - px(4), 900)
+        self.place_light(size, (x1 + x2 - size) // 2, top + (bar_y - top - size) // 2,
+                         boxes.values())
+        self.label(g, px(16), self.cfg["name"], self.code(14, "bold"), TEXT)
+        pad = px(12)
+
+        def heading(name, text):
+            bx, by = boxes[name][:2]
+            self.label(bx + pad, by + pad, text)
+            return bx + pad, by + pad
+
+        bx, by = heading("time", "LOCAL TIME")
+        self.t_clock = self.label(bx, by + int(px(18) * big), font=self.code(22), fill=TEXT)
+        self.t_date = self.label(bx, by + int(px(60) * big), fill=SOFT)
+        bx, by = heading("mic", "MICROPHONE")
+        self.bars, self.history = [], [0.0] * 24
+        self.bar_base = boxes["mic"][3] - pad
+        self.bar_tall = self.bar_base - by - int(px(22) * big)
+        step = (left - 2 * pad) / 24
+        for i in range(24):
+            self.bars.append((bx + i * step, bx + i * step + max(2, step * 0.6),
+                              self.canvas.create_rectangle(0, 0, 0, 0, outline="")))
+        bx, by = heading("info", "SETTINGS")
+        wake = self.cfg["wake_words"][0].upper()
+        wait = self.cfg["conversation_seconds"]
+        for i, (name, value) in enumerate([
+                ("WAKE", wake), ("REPLY WAIT", f"{wait} SEC" if wait else "OFF"),
+                ("WEB", "ON" if self.cfg["web_search"] else "OFF"),
+                ("VERSION", str(updater.current()))]):
+            line = by + int(px(26 + 22 * i) * big)
+            self.label(bx, line, name)
+            self.label(boxes["info"][2] - pad, line, value, fill=SOFT, anchor="ne")
+        bx, by = heading("talk", "CONVERSATION")
+        x1b, y1b, x2b, y2b = boxes["talk"]
+        self.talk_box = (bx, by + int(px(24) * big), x2b - pad, y2b - pad)
+        self.status_bar(x1 + px(20), bar_y, x2 - px(20), bar_y + int(px(8) * big))
+        self.t_status = self.label((x1 + x2) // 2, bar_y + int(px(20) * big), anchor="n",
+                                   font=self.code(10), fill=SOFT, width=x2 - x1,
+                                   justify="center")
+        self.t_reply = None
+
+    def layout_buttons(self, px):
+        self.buttons = {}
+        c = self.canvas
+        for i, (key, label, action) in enumerate([
+                ("mic", "MIC OFF", self.toggle_mic),
+                ("full", "EXIT FULL" if self.full else "FULL SCREEN", self.toggle_full),
+                ("update", "UPDATE", self.update_clicked),
+                ("hide", "HIDE", self.hide), ("quit", "QUIT", self.quit)]):
+            item = self.label(int(self.w * (i + 0.5) / 5), self.h - px(22), label,
+                              self.code(8 if self.small else 10), SOFT, "center")
+            c.tag_bind(item, "<Enter>", lambda _, j=item: c.itemconfigure(j, fill="#ffffff"))
+            c.tag_bind(item, "<Leave>", lambda _, j=item: c.itemconfigure(j, fill=SOFT))
+            self.buttons[key] = (item, action)
+
+    def show(self, by_itself=False):
+        if not self.visible:
+            self.came_by_itself = by_itself
+            if not self.full and self.small != by_itself:
+                self.small = by_itself
+                self.layout()
+            self.visible = True
+            self.root.deiconify()
+        self.quiet_since = time.monotonic()
+        self.root.attributes("-topmost", True)
+        self.root.lift()
+
+    def hide(self):
+        self.visible = False
+        self.root.withdraw()
+
+    def toggle_full(self):
+        self.full = not self.full
+        self.small = False
+        self.came_by_itself = False
+        self.layout()
+
+    def toggle_mic(self):
+        event = self.screen.muted
+        event.clear() if event.is_set() else event.set()
+
+    def quit(self):
+        self.screen.quit.set()
+        self.stop_talking()
+
+    def say_on_screen(self, text, seconds=8):
+        self.notice = (text, time.monotonic() + seconds)
+
+    def update_clicked(self):
+        """First click looks for an update. A second click installs it."""
+        if self.updating:
+            return
+        self.updating = True
+        job = self.install_update if self.update else self.look_for_update
+        threading.Thread(target=job, daemon=True).start()
+
+    def look_for_update(self):
+        self.say_on_screen("CHECKING FOR AN UPDATE", 60)
+        try:
+            self.update = updater.find(self.cfg)
+            if self.update:
+                version, where, _ = self.update
+                self.say_on_screen(
+                    f"VERSION {version} IS READY (FROM {where}). CLICK UPDATE AGAIN", 3600)
+            else:
+                self.say_on_screen(f"YOU HAVE THE NEWEST VERSION ({updater.current()})")
+        except Exception as error:
+            self.say_on_screen(str(error).upper()[:140], 15)
+        self.updating = False
+
+    def install_update(self):
+        self.say_on_screen("INSTALLING", 60)
+        try:
+            updater.install(self.update[2])
+            subprocess.Popen([sys.executable, str(friday.HERE / "friday_app.py"), "--updated"],
+                             cwd=friday.HERE)
+            self.quit()
+        except Exception as error:
+            self.say_on_screen(f"UPDATE FAILED, NOTHING CHANGED: {error}".upper()[:140], 20)
+        self.update = None
+        self.updating = False
+
+    def stop_talking(self):
+        self.screen.stop.set()
+
+    def press(self, event):
+        self.canvas.focus_force()  # so Esc works
+        self.grab = (event.x_root, event.y_root, self.root.winfo_x(), self.root.winfo_y())
+        self.moved = False
+
+    def drag(self, event):
+        x0, y0, wx, wy = self.grab
+        dx, dy = event.x_root - x0, event.y_root - y0
+        if self.full or (not self.moved and abs(dx) + abs(dy) < 6):
+            return
+        self.moved = True
+        self.came_by_itself = False
+        if not self.small:
+            self.place = (wx + dx, wy + dy)
+        self.root.geometry(f"+{wx + dx}+{wy + dy}")
+
+    def release(self, event):
+        if self.moved:
+            return
+        for item, action in self.buttons.values():
+            x1, y1, x2, y2 = self.canvas.bbox(item)
+            pad = self.px(8)
+            if x1 - pad <= event.x <= x2 + pad and y1 - pad <= event.y <= y2 + pad:
+                action()
+                return
+        if self.oy <= event.y <= self.oy + self.light.size:
+            self.light_clicked()
+
+    def light_clicked(self):
+        state = self.screen.state
+        if state == "speaking":
+            self.stop_talking()
+        elif state in ("listening", "followup"):
+            self.screen.enough.set()
+        elif state == "idle":
+            self.screen.talk.set()
+        elif state == "muted":
+            self.toggle_mic()
+        elif state == "error":
+            self.screen.reply = ""
+            self.start_worker()
+
+    # ------------------------------------------------------------- animation
+
+    def status_text(self):
+        if time.monotonic() < self.notice[1]:
+            return self.notice[0]
+        wake = self.cfg["wake_words"][0].upper()
+        return {
+            "starting": "STARTING UP",
+            "idle": f'SAY "{wake}" OR CLICK THE LIGHT',
+            "listening": "LISTENING",
+            "followup": "GO AHEAD, I'M LISTENING",
+            "thinking": "THINKING",
+            "speaking": "SPEAKING. CLICK THE LIGHT TO STOP",
+            "muted": "MIC OFF. CLICK THE LIGHT TO TURN ON",
+            "error": "SOMETHING'S WRONG. CLICK THE LIGHT TO RETRY",
+        }[self.screen.state]
+
+    @staticmethod
+    def shorten(text, limit):
+        return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " ..."
+
+    def draw_talk(self, talked):
+        """Newest at the bottom, as much as fits."""
+        c = self.canvas
+        c.delete("talk")
+        x1, y1, x2, y = self.talk_box
+        if not talked:
+            self.label(x1, y1, "Nothing said yet.", self.plain(10), FAINT, tags="talk")
+        for i, (who, said) in enumerate(reversed(talked)):
+            hers = who != "YOU"
+            body = self.label(x1, y, self.shorten(said, 1100 if self.full else 600),
+                              self.plain(11), TEXT if hers else SOFT, "sw",
+                              width=x2 - x1, tags="talk")
+            name_y = c.bbox(body)[1] - self.px(3)
+            name = self.label(x1, name_y, who, self.code(8), FAINT, "sw", tags="talk")
+            if c.bbox(name)[1] < y1 and i:
+                c.delete(body)
+                c.delete(name)
+                break
+            y = c.bbox(name)[1] - self.px(12)
+
+    def tick(self):
+        now = time.monotonic()
+        screen = self.screen
+        if screen.quit.is_set() and self.quit_at is None:
+            self.quit_at = now
+        if self.quit_at and (not self.worker.is_alive() or now - self.quit_at > 4):
+            self.root.destroy()
+            return
+        if screen.quit.is_set() and self.visible:
+            self.hide()
+        if self.show_requested.is_set():
+            self.show_requested.clear()
+            if self.small:  # clicked open: swap the little card for the full window
+                self.hide()
+            self.show()
+            self.came_by_itself = False
+        if screen.wants_attention:
+            screen.wants_attention = False
+            if self.cfg["popup"] and not screen.quit.is_set():
+                self.show(by_itself=True)
+        if screen.state not in ("idle", "starting"):
+            self.quiet_since = now
+        if (self.visible and self.came_by_itself
+                and now - self.quiet_since > self.cfg["popup_seconds"]):
+            self.hide()
+        if self.visible:
+            self.draw(min(0.1, now - self.last))
+        self.last = now
+        busy = screen.state in ("listening", "followup", "thinking", "speaking")
+        spent = int((time.monotonic() - now) * 1000)
+        wait = 150 if not self.visible else 33 if busy else 50
+        self.root.after(max(5, wait - spent), self.tick)
+
+    def draw(self, dt):
+        screen, c, state = self.screen, self.canvas, self.screen.state
+        goal = np.array(COLORS[state], np.float32)
+        self.color += (goal - self.color) * min(1, dt * 6)
+        self.loud += (screen.loudness() - self.loud) * min(1, dt * 14)
+        speed = {"thinking": 1.6, "speaking": 0.5, "listening": 0.6, "followup": 0.6}.get(state, 0.22)
+        image = self.light.frame(self.patch, self.color, self.loud, speed, dt)
+        self.light_photo.configure(data=ppm(image))
+        shade = "#%02x%02x%02x" % tuple(int(v) for v in self.color)
+
+        x1, y1, x2, y2 = self.bar
+        if state == "thinking":
+            at = (time.monotonic() * 0.8) % 1.3
+            a, b = max(0, at - 0.3), min(1, at)
+        elif state in ("listening", "followup"):
+            a, b = 0, screen.time_left()
+        else:
+            a, b = 0, screen.spoken() if state == "speaking" else 0
+        c.coords(self.bar_fill, x1 + (x2 - x1) * a, y1, x1 + (x2 - x1) * b, y2)
+        c.itemconfigure(self.bar_fill, fill=shade)
+
+        shown = (self.status_text(), screen.reply, screen.muted.is_set())
+        if shown != self.shown:
+            self.shown = shown
+            c.itemconfigure(self.t_status, text=shown[0])
+            c.itemconfigure(self.buttons["mic"][0], text="MIC ON" if shown[2] else "MIC OFF")
+            if self.t_reply:
+                c.itemconfigure(self.t_reply, text=self.shorten(screen.reply, 170))
+        if not self.talk_box:
+            return
+        talked = screen.talked
+        if state == "error":
+            talked = [*talked, ("ERROR", screen.reply)]
+        if talked != self.shown_talk:
+            self.shown_talk = talked
+            self.draw_talk(talked)
+        clock = time.strftime("%I:%M %p").lstrip("0")
+        if clock != self.shown_clock:
+            self.shown_clock = clock
+            c.itemconfigure(self.t_clock, text=clock)
+            c.itemconfigure(self.t_date, text=time.strftime("%a %b %d, %Y").upper())
+        hearing = state in ("idle", "listening", "followup")
+        self.history = [*self.history[1:], self.loud if hearing else 0.0]
+        for (left, right, bar), level in zip(self.bars, self.history):
+            c.coords(bar, left, self.bar_base - 2 - level * (self.bar_tall - 2),
+                     right, self.bar_base)
+            c.itemconfigure(bar, fill=shade)
+
+
+def offer_new_voice():
+    """Once, right after an update: open the voice installer, which asks first."""
+    marker = friday.HERE / "voice_offered"
+    if friday.load_config()["voice_engine"] or marker.exists() or os.name != "nt":
+        return
+    marker.touch()
+    subprocess.Popen(["cmd", "/c", str(friday.HERE / "new_voice.bat")], cwd=friday.HERE,
+                     creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
+def main():
+    if "--updated" in sys.argv:  # give the old version time to close
+        for _ in range(40):
+            if not already_running():
+                break
+            time.sleep(0.5)
+    if already_running():
+        return
+    if os.name == "nt":
+        import ctypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text
+        except (AttributeError, OSError):
+            pass
+    if sys.stdout is None:  # started without a console
+        sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    if "--updated" in sys.argv:
+        offer_new_voice()
+    App(friday.load_config(), hidden="--hidden" in sys.argv).root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

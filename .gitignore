@@ -1,0 +1,14 @@
+.venv/
+models/
+voices/
+brain/
+__pycache__/
+*.wav
+.env
+friday.log
+previous/
+.voice/
+voice_model/
+voice_cache/
+voice_offered
+about_me.txt

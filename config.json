@@ -1,0 +1,27 @@
+{
+  "name": "F.R.I.D.A.Y.",
+  "wake_words": [
+    "friday"
+  ],
+  "call_me": "boss",
+  "voice": "en_GB-jenny_dioco-medium",
+  "voice_engine": "",
+  "natural_voice": "Saoirse",
+  "voice_preset": "",
+  "speech_speed": 1.0,
+  "suit_effect": 0.0,
+  "whisper_model": "base.en",
+  "claude_model": "opus",
+  "thinking": "medium",
+  "web_search": false,
+  "words_to_know": "Asgardian, Aesir, RobFigGames",
+  "mic_sensitivity": 3.0,
+  "silence_seconds": 0.9,
+  "conversation_seconds": 8,
+  "forget_after_minutes": 30,
+  "update_from": "AsgardianLLC/F.R.I.D.A.Y",
+  "popup": true,
+  "popup_seconds": 12,
+  "microphone": null,
+  "speaker": null
+}
