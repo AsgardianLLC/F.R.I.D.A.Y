@@ -18,7 +18,7 @@ Double-click `start_friday.bat`, or the FRIDAY icon on the desktop.
 |---|---|
 | Say "Friday, how long do I boil eggs?" | She answers |
 | Say "Friday" and pause, or click the light | She says "Yes, boss?" and waits for your question |
-| Keep talking after she answers | You have 8 seconds to reply, with no "Friday" needed. Each reply gives you 8 more |
+| Keep talking after she answers | You have 15 seconds to reply, with no "Friday" needed. Each reply gives you 15 more |
 | Say "that's all" or "never mind", or click the light while she waits | She stops waiting until the next "Friday" |
 | Click the light while she talks | She stops |
 | Say "Friday, start over" | She forgets the conversation so far |
@@ -79,10 +79,10 @@ Edit `config.json` in Notepad, save, and restart her.
 | `speech_speed` | Higher is faster |
 | `suit_effect` | Helmet sound, from 0 (off) to about 0.5 |
 | `mic_sensitivity` | Lower it if she misses you; raise it if noise sets her off |
-| `silence_seconds` | Raise it if she cuts you off |
+| `pause_seconds` | Raise it if she cuts you off |
 | `whisper_model` | `small.en` hears better but is slower. Run `setup.bat` again after changing it |
 | `popup`, `popup_seconds` | Whether her window pops up when you ask something, and how long it stays |
-| `conversation_seconds` | How long she waits for your reply. 0 means "Friday" every time |
+| `reply_seconds` | How long she waits for your reply. 0 means "Friday" every time |
 | `forget_after_minutes` | How long a break starts a fresh conversation |
 | `claude_model`, `thinking` | How smart she is: `opus` is the smartest setting here, `sonnet` is faster and uses less of your plan. `thinking` is `low`, `medium` or `high`; higher is slower |
 | `web_search` | `true` lets her search the web and open websites |

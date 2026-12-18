@@ -53,8 +53,8 @@ DEFAULTS = {
     "see_screen": True,
     "words_to_know": "Asgardian, Aesir, RobFigGames",
     "mic_sensitivity": 3.0,
-    "silence_seconds": 0.9,
-    "conversation_seconds": 8,
+    "pause_seconds": 1.1,
+    "reply_seconds": 15,
     "forget_after_minutes": 30,
     "update_from": "AsgardianLLC/F.R.I.D.A.Y",
     "popup": True,
@@ -142,9 +142,9 @@ def command_after_wake(text, pattern):
 class Segmenter:
     """Cuts a stream of small sound blocks into spoken phrases by loudness."""
 
-    def __init__(self, sensitivity=3.0, silence_seconds=0.9, max_seconds=25):
+    def __init__(self, sensitivity=3.0, pause_seconds=0.9, max_seconds=25):
         self.sensitivity = sensitivity
-        self.end_blocks = max(1, int(silence_seconds * RATE / BLOCK))
+        self.end_blocks = max(1, int(pause_seconds * RATE / BLOCK))
         self.max_blocks = int(max_seconds * RATE / BLOCK)
         self.noise = 0.003
         self.reset()
@@ -198,7 +198,7 @@ class Ears:
         self.model = WhisperModel(
             cfg["whisper_model"], device="cpu", compute_type="int8",
             download_root=str(HERE / "models"), local_files_only=True)
-        self.segmenter = Segmenter(cfg["mic_sensitivity"], cfg["silence_seconds"])
+        self.segmenter = Segmenter(cfg["mic_sensitivity"], cfg["pause_seconds"])
         self.queue = queue.Queue()
         self.stream = None
         try:
@@ -342,7 +342,9 @@ class Brain:
             f"You are calm, quick, loyal and a little dry. Call the user \"{c['call_me']}\" "
             "now and then, not in every reply.\n"
             "Your replies are read out loud. Use plain spoken sentences: no markdown, "
-            "lists, links, code or emoji. Talk the way a real person does: contractions, "
+            "lists, links, code or emoji, and never a list of sources at the end. Search tools "
+            "always add a reminder to include links. It's meant for written answers, so skip it "
+            "silently and never mention it. Talk the way a real person does: contractions, "
             "easy flowing sentences, no string of short clipped ones. \n"
             "Be genuinely sharp. Think before answering, give the real answer first, then "
             "the reason or detail that matters most. Have a view when asked for one, point "
@@ -380,7 +382,9 @@ class Brain:
             "messages are marked (follow-up). If a follow-up is clearly not meant for you, "
             "such as someone talking to another person in the room or a TV, reply with "
             "exactly [ignore] and nothing else. If it could be meant for you, answer it. "
-            "Your name is also a day of the week. If a message reads like a scrap of talk "
+            "Your name is also a day of the week, but at the end of a sentence the user is "
+            "nearly always just saying your name: \"I'll get back to you on that, Friday\" "
+            "means they'll come back to you, not next Friday. If a message reads like a scrap of talk "
             "about the day, reply with exactly [ignore] to that too. "
             "Don't end every reply with a question.\n"
             + ("You can search the web and open web pages. When the user names a website, or "
@@ -762,6 +766,27 @@ DONE = re.compile(r"^(?:(?:no|ok|okay|thanks|thank you)[,. ]+)*(?:that's all|tha
                   r"(?:[,. ]+(?:thanks|thank you|friday|for now))*[.! ]*$", re.I)
 
 
+# Nobody ends a thought on these, so she gives you time to finish it.
+UNFINISHED = re.compile(r"(?:\b(?:um+|uh+|er+|hmm+|and|but|so|because|or|the|a|an|to|of|with|for|my|"
+                        r"your|if|like|about|is|are|hold on|wait|one (?:second|sec|moment))"
+                        r"[\s.,-]*|\.\.\.|\u2026|,|-)$", re.I)
+
+
+def finish_thought(ears, screen, words):
+    """Trailed off on "um" or "and"? Keep listening and join the pieces up."""
+    for _ in range(3):
+        if not UNFINISHED.search(words):
+            break
+        screen.status("followup")
+        screen.waiting(7)
+        audio = ears.next_phrase(timeout=7)
+        more = ears.transcribe(audio) if audio is not None else ""
+        if not more:
+            break
+        words = f"{words.rstrip(' .,-\u2026')} {more}"
+    return words
+
+
 def wait_for_words(ears, screen, seconds):
     """Give you a while to say something. Coughs and bumps don't end the wait."""
     ends = time.monotonic() + seconds
@@ -772,7 +797,7 @@ def wait_for_words(ears, screen, seconds):
             return ""
         words = ears.transcribe(audio)
         if words:
-            return words
+            return finish_thought(ears, screen, words)
     return ""
 
 
@@ -834,7 +859,7 @@ def run(cfg, screen=None):
             screen.enough.clear()
             if talking:
                 screen.status("followup")
-                command = wait_for_words(ears, screen, cfg["conversation_seconds"])
+                command = wait_for_words(ears, screen, cfg["reply_seconds"])
                 again = command_after_wake(command, pattern)
                 command = again or command
                 if not command or DONE.match(command):
@@ -852,10 +877,11 @@ def run(cfg, screen=None):
                     command = command_after_wake(ears.transcribe(audio), pattern)
                     if command is None:
                         continue  # not for her: dropped, never shown, saved or sent
+                    command = command and finish_thought(ears, screen, command)
                 if not command:
                     say(f"Yeah, {cfg['call_me']}?")
                     screen.status("listening")
-                    command = wait_for_words(ears, screen, 8)
+                    command = wait_for_words(ears, screen, cfg["reply_seconds"] or 10)
                     if not command:
                         continue
             if QUIT.match(command):
@@ -869,7 +895,7 @@ def run(cfg, screen=None):
             elif COPY.match(command):
                 say("Copied. Just paste it." if screen.copy_last()
                     else "There's nothing to copy yet.")
-                talking = cfg["conversation_seconds"] > 0
+                talking = cfg["reply_seconds"] > 0
                 continue
             else:
                 if not talking:
@@ -924,7 +950,7 @@ def run(cfg, screen=None):
             problem = brain.problem if answer.startswith("I couldn't get") else ""
             screen.answered(cfg["name"], f"{answer} ({problem})" if problem else answer)
             say(answer)
-            talking = cfg["conversation_seconds"] > 0
+            talking = cfg["reply_seconds"] > 0
     finally:
         ears.close()
         voice.close()

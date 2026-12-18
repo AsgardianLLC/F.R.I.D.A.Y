@@ -97,6 +97,14 @@ class Conversation(unittest.TestCase):
         self.assertEqual(asked, [("hi", False), ("how are you", True),
                                  ("tell me more", True), ("again", False)])
 
+    def test_lets_you_finish(self):
+        asked, _ = self.talk(["hey friday what about the", "pricing page", "Um...",
+                              "never heard of it", None])
+        self.assertEqual(asked, [("what about the pricing page", False),
+                                 ("Um never heard of it", True)])
+        for words in ["What time is it?", "Check my website.", "That's what I like to see."]:
+            self.assertFalse(friday.UNFINISHED.search(words), words)
+
     def test_done_words(self):
         for words in ["That's all.", "No, that's all, thanks.", "Never mind.", "Okay, that's it."]:
             asked, _ = self.talk(["hey friday hi", words, "not for her"])
@@ -140,7 +148,7 @@ class Conversation(unittest.TestCase):
         self.assertTrue(any("couldn't get a look" in line for line in spoken))
 
     def test_turned_off(self):
-        asked, _ = self.talk(["hey friday hi", "how are you"], conversation_seconds=0)
+        asked, _ = self.talk(["hey friday hi", "how are you"], reply_seconds=0)
         self.assertEqual(asked, [("hi", False)])
 
 

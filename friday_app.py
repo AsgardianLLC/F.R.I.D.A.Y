@@ -381,7 +381,7 @@ class App:
                               self.canvas.create_rectangle(0, 0, 0, 0, outline="")))
         bx, by = heading("info", "SETTINGS")
         wake = self.cfg["wake_words"][0].upper()
-        wait = self.cfg["conversation_seconds"]
+        wait = self.cfg["reply_seconds"]
         for i, (name, value) in enumerate([
                 ("WAKE", wake), ("REPLY WAIT", f"{wait} SEC" if wait else "OFF"),
                 ("WEB", "ON" if self.cfg["web_search"] else "OFF"),
