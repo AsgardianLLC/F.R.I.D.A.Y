@@ -23,6 +23,7 @@ Double-click `start_friday.bat`, or the FRIDAY icon on the desktop.
 | Click the light while she talks | She stops |
 | Say "Friday, start over" | She forgets the conversation so far |
 | Click Hide, or press Esc | The window goes away and **she keeps listening** |
+| Ask "What am I looking at?" or "Friday, read this on my screen" | She takes one picture of the monitor your mouse is on, and answers |
 | Click Update | She checks for a newer version. Click it again to install, and she restarts herself |
 | Click Mic off | The microphone is fully off until you turn it on |
 | Click Quit, or say "Friday, shut down" | She closes completely |
@@ -52,6 +53,7 @@ Each one brings its own helper packages. They all go in the `.venv` folder here.
 - Claude Code keeps its usual conversation history on this PC, in your user folder under `.claude`.
 - After setup, only Claude Code goes online. With `web_search` on, it also opens the websites she looks at, straight from this PC, the way a browser would.
 - Clicking Update asks GitHub for the newest version. She never checks by herself.
+- She only looks at your screen when you ask about it. That one picture goes to Claude with your question, so close anything private first. It isn't saved in this folder, but Claude Code keeps it in its conversation history on this PC.
 - `about_me.txt` is sent to Claude with your questions, so keep private things out of it.
 - F.R.I.D.A.Y. ignores any Anthropic API key on the PC, so she only runs on your subscription. Her questions count toward your plan's usage limits.
 - She can't open files, run commands or control the PC.
@@ -81,6 +83,7 @@ Edit `config.json` in Notepad, save, and restart her.
 | `forget_after_minutes` | How long a break starts a fresh conversation |
 | `claude_model`, `thinking` | How smart she is: `opus` is the smartest setting here, `sonnet` is faster and uses less of your plan. `thinking` is `low`, `medium` or `high`; higher is slower |
 | `web_search` | `true` lets her search the web and open websites |
+| `see_screen` | `false` stops her from ever looking at your screen |
 | `words_to_know` | Unusual names she should listen for, separated by commas |
 
 ## If something's wrong

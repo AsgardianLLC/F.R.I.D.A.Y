@@ -7,11 +7,13 @@ import sys
 import tempfile
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 from unittest import mock
 
 import numpy as np
 
+import eyes
 import friday
 import updater
 
@@ -73,8 +75,8 @@ class Conversation(unittest.TestCase):
         brain.login_problem.return_value = None
         answers = answers or {}
 
-        def ask(text, followup=False):
-            asked.append((text, followup))
+        def ask(text, followup=False, picture=None):
+            asked.append((text, followup, picture) if picture else (text, followup))
             return answers.get(text, "ok")
         brain.ask.side_effect = ask
         voice = mock.Mock()
@@ -104,6 +106,23 @@ class Conversation(unittest.TestCase):
                                   {"boys dinner": "[ignore]"})
         self.assertEqual(len(asked), 2)
         self.assertNotIn("[ignore]", spoken)
+
+    def test_looks_when_asked(self):
+        with mock.patch.object(eyes, "look", return_value=b"png") as look:
+            asked, _ = self.talk(["hey friday what am I looking at", None,
+                                  "friday which one is cheaper"],
+                                 {"which one is cheaper": "[look]"})
+        self.assertEqual(asked, [("what am I looking at", False, b"png"),
+                                 ("which one is cheaper", False),
+                                 ("Here's my screen. which one is cheaper", False, b"png")])
+        with mock.patch.object(eyes, "look") as look:
+            self.talk(["friday what am I looking at"], see_screen=False)
+        look.assert_not_called()
+
+    def test_screen_problem_is_spoken(self):
+        with mock.patch.object(eyes, "look", side_effect=OSError("no")):
+            _, spoken = self.talk(["friday what am I looking at"])
+        self.assertTrue(any("couldn't get a look" in line for line in spoken))
 
     def test_turned_off(self):
         asked, _ = self.talk(["hey friday hi", "how are you"], conversation_seconds=0)
@@ -199,6 +218,14 @@ class BrainTest(unittest.TestCase):
         self.assertNotIn("--resume", first["args"])
         self.assertEqual(second["args"][-2:], ["--resume", "s1"])
 
+    def test_picture_is_sent(self):
+        brain = self.brain(
+            "m = json.loads(sys.stdin.read())['message']['content']\n"
+            "print(json.dumps({'type': 'system'}))\n"
+            "print(json.dumps({'type': 'result', 'session_id': 's', 'result': "
+            "m[0]['source']['data'] + m[1]['text'][-4:]}))")
+        self.assertEqual(brain.ask("look", picture=b"png"), "cG5nlook")
+
     def test_web_and_notes(self):
         brain = self.brain("json.dump({'result': json.dumps(sys.argv[1:])}, sys.stdout)")
         args = json.loads(brain.ask("hi"))
@@ -240,6 +267,28 @@ class BrainTest(unittest.TestCase):
                            ({"loggedIn": False}, False)]:
             brain = self.brain(f"print(json.dumps({status!r}))")
             self.assertEqual(brain.login_problem() is None, ok)
+
+
+class Eyes(unittest.TestCase):
+    def test_png_round_trip(self):
+        image = np.random.default_rng(0).integers(0, 255, (30, 50, 3), np.uint8)
+        data = eyes.png(image)
+        rows = zlib.decompress(data[data.index(b"IDAT") + 4:-16])
+        rows = np.frombuffer(rows, np.uint8).reshape(30, 151)[:, 1:]
+        back = np.cumsum(rows, 0, dtype=np.uint8).reshape(30, 50, 3)
+        self.assertTrue((back == image).all())
+
+    def test_big_noisy_screen_fits(self):
+        image = np.random.default_rng(0).integers(0, 255, (1440, 2560, 3), np.uint8)
+        self.assertLess(len(eyes.pack(image)), eyes.BIGGEST)
+        self.assertEqual(eyes.shrink(image, 1280).shape, (720, 1280, 3))
+
+    def test_when_to_look(self):
+        for words in ["what am I looking at?", "what's on my screen", "can you see this",
+                      "look at this and tell me", "explain what I'm looking at"]:
+            self.assertTrue(friday.LOOK.search(words), words)
+        for words in ["what time is it", "I'm looking at new trucks", "see you later"]:
+            self.assertFalse(friday.LOOK.search(words), words)
 
 
 class Phrases(unittest.TestCase):

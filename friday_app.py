@@ -30,6 +30,7 @@ COLORS = {
     "idle": (46, 205, 200),
     "listening": (0, 229, 255),
     "followup": (0, 229, 255),
+    "looking": (140, 200, 255),
     "thinking": (226, 166, 62),
     "speaking": (40, 232, 180),
     "muted": (74, 92, 102),
@@ -63,7 +64,7 @@ class AppScreen(friday.Screen):
 
     def status(self, state):
         self.state = state
-        if state in ("listening", "thinking"):
+        if state in ("listening", "looking", "thinking"):
             self.wants_attention = True
 
     def waiting(self, seconds):
@@ -205,6 +206,7 @@ class App:
         self.root.title(cfg["name"])
         self.root.overrideredirect(True)
         self.root.configure(bg="#070a12")
+        self.screen.window = self.root.winfo_id()
         self.zoom = max(1.0, self.root.winfo_fpixels("1i") / 96)
         self.canvas = tk.Canvas(self.root, highlightthickness=0, bg="#070a12")
         self.canvas.pack(fill="both", expand=True)
@@ -342,7 +344,7 @@ class App:
         y = boxes["time"][3] + g
         boxes["mic"] = (g, y, g + left, y + int(px(116) * big))
         y = boxes["mic"][3] + g
-        boxes["info"] = (g, y, g + left, y + int(px(128) * big))
+        boxes["info"] = (g, y, g + left, y + int(px(150) * big))
         boxes["talk"] = (self.w - g - right, top, self.w - g, bottom)
         x1, x2 = g + left + g, self.w - g - right - g
         bar_y = bottom - int(px(52) * big)
@@ -374,6 +376,7 @@ class App:
         for i, (name, value) in enumerate([
                 ("WAKE", wake), ("REPLY WAIT", f"{wait} SEC" if wait else "OFF"),
                 ("WEB", "ON" if self.cfg["web_search"] else "OFF"),
+                ("SCREEN", "ON REQUEST" if self.cfg["see_screen"] else "OFF"),
                 ("VERSION", str(updater.current()))]):
             line = by + int(px(26 + 22 * i) * big)
             self.label(bx, line, name)
@@ -524,6 +527,7 @@ class App:
             "idle": f'SAY "{wake}" OR CLICK THE LIGHT',
             "listening": "LISTENING",
             "followup": "GO AHEAD, I'M LISTENING",
+            "looking": "LOOKING AT YOUR SCREEN",
             "thinking": "THINKING",
             "speaking": "SPEAKING. CLICK THE LIGHT TO STOP",
             "muted": "MIC OFF. CLICK THE LIGHT TO TURN ON",
@@ -582,7 +586,7 @@ class App:
         if self.visible:
             self.draw(min(0.1, now - self.last))
         self.last = now
-        busy = screen.state in ("listening", "followup", "thinking", "speaking")
+        busy = screen.state in ("listening", "followup", "looking", "thinking", "speaking")
         spent = int((time.monotonic() - now) * 1000)
         wait = 150 if not self.visible else 33 if busy else 50
         self.root.after(max(5, wait - spent), self.tick)
@@ -592,13 +596,13 @@ class App:
         goal = np.array(COLORS[state], np.float32)
         self.color += (goal - self.color) * min(1, dt * 6)
         self.loud += (screen.loudness() - self.loud) * min(1, dt * 14)
-        speed = {"thinking": 1.6, "speaking": 0.5, "listening": 0.6, "followup": 0.6}.get(state, 0.22)
+        speed = {"thinking": 1.6, "looking": 1.6, "speaking": 0.5, "listening": 0.6, "followup": 0.6}.get(state, 0.22)
         image = self.light.frame(self.patch, self.color, self.loud, speed, dt)
         self.light_photo.configure(data=ppm(image))
         shade = "#%02x%02x%02x" % tuple(int(v) for v in self.color)
 
         x1, y1, x2, y2 = self.bar
-        if state == "thinking":
+        if state in ("looking", "thinking"):
             at = (time.monotonic() * 0.8) % 1.3
             a, b = max(0, at - 0.3), min(1, at)
         elif state in ("listening", "followup"):
