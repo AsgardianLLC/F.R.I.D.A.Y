@@ -508,6 +508,12 @@ class Phone(unittest.TestCase):
         self.assertEqual(self.link.ask("Is this ripe?", False, b"\xff\xd8x")["answer"],
                          "Nearly, boss.")
 
+    def test_a_phone_screen_is_called_that(self):
+        self.brain.ask.side_effect = None
+        self.brain.ask.return_value = "A recipe."
+        self.link.ask("What's this?", False, b"\xff\xd8x", "screen")
+        self.assertIn("phone screen", self.brain.ask.call_args.args[0])
+
     def test_the_cloud_version_needs_its_key(self):
         import http.client
 

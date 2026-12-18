@@ -94,6 +94,8 @@ let lastAnswer='',run=0;                 // run: goes up to cancel whatever is u
 let waitFrom=0,waitFor=0;
 let picking=false;                       // choosing a photo, so don't start listening yet
 let photo=null;                          // goes along with your next question
+const inApp=navigator.userAgent.includes('FridayApp/');   // the real Android app
+let screen=null;                         // what was on the phone when the side button was held
 const cloud='cloud' in document.body.dataset;   // true when she doesn't run on your PC
 
 function set(s,m){state=s;message=m||{starting:'CONNECTING',idle:`SAY "${me.wake.toUpperCase()}" OR TAP THE LIGHT`,
@@ -215,9 +217,12 @@ async function converse(startNow){
     text=await rest(text,h.unfinished,mine);if(run!==mine)return;if(!text)continue}
    deaf();
    let sent=photo;photo=null;$('show').textContent='SHOW HER';
+   let kind=sent?'picked':'camera';
+   if(!sent&&onScreen(text)&&(LOOK.test(text)||SCREEN.test(text))){sent=screen.picture;kind='screen'}
    if(cloud&&!sent&&LOOK.test(text)){set('thinking','LET ME SEE');sent=await lookAround(mine);if(run!==mine||!sent)return}
-   set('thinking');if(!talking)add(sent?'YOU, WITH A PHOTO':'YOU',text);
-   const asking=post('/ask',{text,followup:talking&&!sent,picture:sent}).then(async r=>{const a=await r.json();
+   const tag=()=>!sent?'YOU':kind==='screen'?'YOU, WITH YOUR SCREEN':'YOU, WITH A PHOTO';
+   set('thinking');if(!talking)add(tag(),text);
+   const asking=post('/ask',{text,followup:talking&&!sent,picture:sent,kind}).then(async r=>{const a=await r.json();
     if(!r.ok)throw new Error(a.error||'problem');return a});asking.catch(()=>{});
    let answer=await Promise.race([asking,new Promise(ok=>setTimeout(ok,6000))]);
    if(run!==mine)return;
@@ -225,11 +230,12 @@ async function converse(startNow){
     await say([me.fillers[Math.floor(Math.random()*me.fillers.length)]],mine);if(run!==mine)return;set('thinking')}
    answer=await asking;if(run!==mine)return;
    if(answer.look){                          // she wants to see it for herself
-    set('thinking','LET ME SEE');sent=await lookAround(mine);if(run!==mine||!sent)return;set('thinking');
-    const r=await post('/ask',{text,followup:false,picture:sent});answer=await r.json();
+    if(onScreen(text)){sent=screen.picture;kind='screen'}
+    else{kind='camera';set('thinking','LET ME SEE');sent=await lookAround(mine);if(run!==mine||!sent)return;set('thinking')}
+    const r=await post('/ask',{text,followup:false,picture:sent,kind});answer=await r.json();
     if(!r.ok)throw new Error(answer.error||'problem');if(run!==mine)return}
    if(answer.ignored){photo=sent;talking=false;listen();continue}
-   if(talking)add(sent?'YOU, WITH A PHOTO':'YOU',text);
+   if(talking)add(tag(),text);
    lastAnswer=answer.answer;add(me.name,answer.answer);
    await say(answer.pieces,mine);if(run!==mine)return;
    talking=me.chat}
@@ -266,6 +272,11 @@ $('mic').onclick=()=>{if(!$('pair').hidden)return;if(muted||!stream)return begin
 $('copy').onclick=async()=>{if(!lastAnswer)return;try{await navigator.clipboard.writeText(lastAnswer);
  $('copy').textContent='COPIED'}catch{$('copy').textContent="COULDN'T COPY"}
  setTimeout(()=>$('copy').textContent='COPY LAST',1800)};
+// The Android app hands over a picture of the screen she was called from.
+window.fridayScreen=picture=>{screen=picture?{picture,at:Date.now()}:null;
+ if(screen&&(state==='listening'||state==='idle'))$('status').textContent='I CAN SEE YOUR SCREEN. ASK AWAY'};
+const CAMERA=/\b(?:camera|lens|in front of me|holding)\b/i,SCREEN=/\b(?:my|the|this) (?:phone|screen|page|app|post|video|article|message|text|picture|photo|email)\b/i;
+const onScreen=text=>screen&&Date.now()-screen.at<300000&&!CAMERA.test(text);
 // Her eyes: the back camera, on only for the moment she looks.
 const LOOK=/\b(?:what am i (?:looking at|seeing|holding)|what (?:do|can) you see|(?:can|do) you see (?:this|that|it)|(?:look at|check out|read) (?:this|that|these|those)(?! (?:week|month|year|site|website|page|article|email))|what does (?:this|that|it) say|(?:use|open|through|with) (?:my|the|your) camera|in front of me)\b|\bwhat(?:'s|\u2019s| is| are) (?:this|that|these|those)(?: thing| things)?[?.! ]*$/i;
 async function lookAround(mine){
@@ -298,12 +309,12 @@ document.addEventListener('visibilitychange',()=>{   // never listens while hidd
 // Opened from her icon with the mic already allowed: she's listening straight away.
 async function openReady(){
  if(!installed()||muted||stream||!$('pair').hidden||$('talk').hidden||picking)return false;
- try{if((await navigator.permissions.query({name:'microphone'})).state!=='granted')return false}catch{return false}
+ if(!inApp)try{if((await navigator.permissions.query({name:'microphone'})).state!=='granted')return false}catch{return false}
  begin(true);return true}
 
 // ------------------------------------------------------------------ install
 let offer=null;                          // Chrome's own install box, once it's ready
-const installed=()=>matchMedia('(display-mode: standalone)').matches;
+const installed=()=>inApp||matchMedia('(display-mode: standalone)').matches;
 $('install').hidden=installed();
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e;$('install').hidden=false;$('how').hidden=true});
 addEventListener('appinstalled',()=>{offer=null;$('install').hidden=$('how').hidden=true});

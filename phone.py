@@ -177,7 +177,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.link.ask(str(data.get("text", ""))[:4000],
                                                      bool(data.get("followup")),
                                                      base64.b64decode(data.get("picture") or "",
-                                                                      validate=True)))
+                                                                      validate=True),
+                                                     str(data.get("kind", ""))))
             if where.path == "/say":
                 sound = self.link.say(str(data.get("text", ""))[:900])
                 return self.reply(200, sound, "audio/wav") if sound else self.reply(204)
@@ -242,7 +243,7 @@ class PhoneLink:
                 "done": bool(self.friday.DONE.match(command) or self.friday.QUIT.match(command)),
                 "unfinished": bool(command and self.friday.UNFINISHED.search(command))}
 
-    def ask(self, text, followup, photo=b""):
+    def ask(self, text, followup, photo=b"", kind=""):
         if not text.strip():
             raise ValueError("nothing to ask")
         if photo and photo[:2] != b"\xff\xd8":
@@ -258,7 +259,12 @@ class PhoneLink:
                 cfg = {**cfg, "see_screen": False}
 
             def ask(words, **more):
-                picture = more.get("picture") or (photos.pop() if photos else None)
+                picture = more.get("picture")
+                if photos and not picture:
+                    picture = photos.pop()
+                    if kind == "screen":
+                        words = ("(The picture is the user's phone screen, taken as they called "
+                                 f"you.) {words}")
                 return self.brain.ask(words, followup=followup, picture=picture)
 
             wants = []
