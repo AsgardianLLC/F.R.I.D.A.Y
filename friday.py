@@ -193,6 +193,30 @@ class Segmenter:
         return phrase if loud >= 6 else None  # ignore clicks and taps
 
 
+NAMES = [  # how your own names tend to come out, and how they're spelled
+    (r"\bas ?gu?ardian(?=s?\b| ?(?:app|ai|llc)\b)", "Asgardian", r"\bas guardian\b(?! (?:app|ai|llc)\b)"),
+    (r"\brob ?fig ?games\b", "RobFigGames", None),
+]
+
+
+# What the speech model makes up when there's sound but no words in it.
+MADE_UP = re.compile(r"^(?:(?:thanks|thank you)(?: so much)? for (?:watching|your time)|"
+                     r"(?:we'll |i'll )?see you (?:in the )?next (?:video|time)|"
+                     r"(?:please )?subscribe|you|(?:oh|ah|mm|hm+|mm-?hmm)(?:[,. -]+(?:oh|ah|mm|hm+))*)"
+                     r"[.! ]*$", re.I)
+
+
+def tidy(text):
+    """Fix the spelling of known names, and drop the loops that noise can cause."""
+    for wrong, right, leave in NAMES:
+        if not (leave and re.search(leave, text, re.I)):
+            text = re.sub(wrong, right, text, flags=re.I)
+    words = re.findall(r"[\w']+", text.lower())
+    if (len(words) >= 4 and len(set(words)) == 1) or MADE_UP.match(text.strip()):
+        return ""
+    return text.strip()
+
+
 class Ears:
     def __init__(self, cfg, screen=None):
         self.load(cfg)
@@ -212,7 +236,6 @@ class Ears:
     def load(self, cfg):
         from faster_whisper import WhisperModel
 
-        self.words = cfg["words_to_know"] or None
         self.one_at_a_time = threading.Lock()  # the PC and the phone share her ears
         self.model = WhisperModel(
             cfg["whisper_model"], device="cpu", compute_type="int8",
@@ -290,9 +313,10 @@ class Ears:
         with self.one_at_a_time:
             segments, _ = self.model.transcribe(
                 audio, language="en", beam_size=3, vad_filter=True,
-                condition_on_previous_text=False, hotwords=self.words)
-            return " ".join(s.text.strip() for s in segments
-                            if s.no_speech_prob < 0.7).strip()
+                condition_on_previous_text=False)
+            # No hint list here: in a noisy place she'd "hear" the hints themselves.
+            return tidy(" ".join(s.text.strip() for s in segments
+                                 if s.no_speech_prob < 0.7 and s.avg_logprob > -1.1))
 
 
 # --------------------------------------------------------------------- brain
@@ -386,7 +410,11 @@ class Brain:
                "the phone you still only see the PC's screen, not the phone's. "
                "Updates come from the UPDATE button in your window.\n")
             + "What you receive was transcribed from speech, so allow for misheard words. "
-            "If you can't tell what was meant, ask one short question.\n"
+            "If you can't tell what was meant, ask one short question. "
+            + (f"These names matter to them and may come through misspelled: "
+               f"{c['words_to_know']}. " if c["words_to_know"] else "")
+            + "If a message is only noise or scraps with no sense to it, reply with exactly "
+            "[ignore].\n"
             + ("You can see the user's screen when they ask about it. If a screenshot comes "
                "with the message, that's what they're looking at right now: answer about the "
                "part they mean, read small text carefully, and don't describe everything "

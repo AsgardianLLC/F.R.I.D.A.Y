@@ -207,6 +207,19 @@ class Speaking(unittest.TestCase):
         ]:
             self.assertEqual(friday.speakable(text, "F.R.I.D.A.Y"), want)
 
+    def test_tidy_fixes_names_and_drops_loops(self):
+        for heard, want in (
+                ("What's on AsGuardian app?", "What's on Asgardian app?"),
+                ("Look at as guardianapp.com", "Look at Asgardianapp.com"),
+                ("He acts as guardian of the house", "He acts as guardian of the house"),
+                ("Find Rob Fig Games", "Find RobFigGames"),
+                ("Aesir, Aesir, Aesir, Aesir", ""), ("No, no, no.", "No, no, no."),
+                ("Thank you for watching.", ""), ("We'll see you in the next video.", ""),
+                ("Oh, oh, oh.", ""), ("You", ""), ("Thank you.", "Thank you."),
+                ("You there?", "You there?"), ("Oh, what time is it?", "Oh, what time is it?"),
+                ("Ask Aesir about it", "Ask Aesir about it")):
+            self.assertEqual(friday.tidy(heard), want)
+
     def test_effect(self):
         audio = np.random.default_rng(0).uniform(-1, 1, 22050).astype(np.float32)
         out = friday.suit_effect(audio, 22050, 0.2)

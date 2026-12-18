@@ -125,7 +125,7 @@ function heardBlock(b){
  if(isLoud){ears.quiet=0;ears.loudOnes++}else ears.quiet++;
  const long=ears.blocks.length>=830;
  if(ears.quiet*.03<me.pause&&!long)return;
- const blocks=ears.blocks,good=ears.loudOnes>=6;
+ const blocks=ears.blocks,good=ears.loudOnes>=(state==='listening'?8:6);
  if(long)ears.noise=Math.max(ears.noise,level);
  resetEars();
  if(good){const done=ears.waiting;ears.waiting=null;
@@ -167,7 +167,9 @@ async function say(pieces,mine){
   const now=await next;if(run!==mine)return;
   next=i+1<pieces.length?sound(pieces[i+1]):null;if(next)next.catch(()=>{});
   if(now){set('speaking');await play(now)}
-  if(run!==mine)return}}
+  if(run!==mine)return}
+ // The last word is still leaving the speaker, longer over Bluetooth. Don't hear it as you.
+ await new Promise(ok=>setTimeout(ok,1000*Math.min(1.2,(audio.outputLatency||.1)+.3)))}
 
 // ------------------------------------------------------------- conversation
 async function converse(startNow){
