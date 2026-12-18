@@ -46,7 +46,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if path == "/":
                 body = body.replace("<body>", "<body data-cloud>")
             if path == "/app.js":
-                body += SPEAK
+                body = body.replace("const talkingNow=", "let talkingNow=") + SPEAK
             return self.out(body if isinstance(body, bytes) else body.encode(), kind)
         self.send_error(404)
 
