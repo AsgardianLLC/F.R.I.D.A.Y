@@ -1,5 +1,5 @@
 @echo off
-title F.R.I.D.A.Y. update
+title F.R.I.D.A.Y update
 cd /d "%~dp0"
 where py >nul 2>nul
 if %errorlevel%==0 (

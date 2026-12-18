@@ -1,4 +1,4 @@
-"""F.R.I.D.A.Y.'s window. She keeps listening when it's hidden.
+"""F.R.I.D.A.Y's window. She keeps listening when it's hidden.
 
   pythonw friday_app.py            open her
   pythonw friday_app.py --hidden   start in the background (used at sign-in)

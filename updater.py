@@ -1,4 +1,4 @@
-"""The UPDATE button: finds a newer F.R.I.D.A.Y., checks it, and installs it.
+"""The UPDATE button: finds a newer F.R.I.D.A.Y, checks it, and installs it.
 
 It looks in the GitHub project named in config.json, then in the Downloads folder
 for a newer FRIDAY zip. It only looks when the button is clicked.

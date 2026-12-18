@@ -202,9 +202,10 @@ class Speaking(unittest.TestCase):
             ("F.R.I.D.A.Y. here.", "Friday here."),
             ("This is F.R.I.D.A.Y. Can you hear me?", "This is Friday. Can you hear me?"),
             ("I'm F.R.I.D.A.Y.", "I'm Friday."),
+            ("F.R.I.D.A.Y here, boss", "Friday here, boss"),
             ("F.R.I.D.A.Y.'s fine in the U.S. too", "Friday's fine in the U.S. too"),
         ]:
-            self.assertEqual(friday.speakable(text, "F.R.I.D.A.Y."), want)
+            self.assertEqual(friday.speakable(text, "F.R.I.D.A.Y"), want)
 
     def test_effect(self):
         audio = np.random.default_rng(0).uniform(-1, 1, 22050).astype(np.float32)
@@ -329,9 +330,9 @@ class Transcript(unittest.TestCase):
             ("YOU", "and this?"), ("HER", "That's fine.")])
         both = transcript.combine(saved, [(0, "F", "Thats fine"), (9e9, "YOU", "new")])
         self.assertEqual(len(both), 5)
-        text = transcript.as_text(saved, "F.R.I.D.A.Y.")
+        text = transcript.as_text(saved, "F.R.I.D.A.Y")
         self.assertIn("ME (", text)
-        self.assertIn("F.R.I.D.A.Y. (", text)
+        self.assertIn("F.R.I.D.A.Y (", text)
 
     def test_copy_words(self):
         for words in ["Copy that.", "copy what you said", "Please copy your last answer"]:

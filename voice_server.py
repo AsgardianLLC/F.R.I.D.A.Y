@@ -1,7 +1,7 @@
 """Runs the natural voice in its own process, inside its own .voice folder.
 
 friday.py sends one JSON line per phrase. This answers with one JSON line and then
-the sound itself. It stops by itself when F.R.I.D.A.Y. closes.
+the sound itself. It stops by itself when F.R.I.D.A.Y closes.
 """
 import json
 import os

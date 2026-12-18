@@ -1,4 +1,4 @@
-# F.R.I.D.A.Y.
+# F.R.I.D.A.Y
 
 Say "Friday", ask something, and she answers out loud.
 
@@ -50,7 +50,7 @@ Each one brings its own helper packages. They all go in the `.venv` folder here.
 
 ## Privacy
 
-- The mic is on while F.R.I.D.A.Y. runs. Speech is turned into text on this PC.
+- The mic is on while F.R.I.D.A.Y runs. Speech is turned into text on this PC.
 - Outside a conversation, anything without "Friday" is dropped. It isn't shown, saved or sent.
 - During a conversation she also sends what she hears in the seconds after each reply, so she can keep talking with you. That can include other people or a TV nearby.
 - What you say with "Friday" goes to Claude as text. Your audio never does.
@@ -60,7 +60,7 @@ Each one brings its own helper packages. They all go in the `.venv` folder here.
 - Clicking Update asks GitHub for the newest version. She never checks by herself.
 - She only looks at your screen when you ask about it. That one picture goes to Claude with your question, so close anything private first. It isn't saved in this folder, but Claude Code keeps it in its conversation history on this PC.
 - `about_me.txt` is sent to Claude with your questions, so keep private things out of it.
-- F.R.I.D.A.Y. ignores any Anthropic API key on the PC, so she only runs on your subscription. Her questions count toward your plan's usage limits.
+- F.R.I.D.A.Y ignores any Anthropic API key on the PC, so she only runs on your subscription. Her questions count toward your plan's usage limits.
 - She can't open files, run commands or control the PC.
 
 ## Put her on your phone

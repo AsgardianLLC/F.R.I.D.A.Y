@@ -1,4 +1,4 @@
-"""Lets your phone talk to F.R.I.D.A.Y. on this PC.
+"""Lets your phone talk to F.R.I.D.A.Y on this PC.
 
 The phone page is only served to this PC itself (127.0.0.1). Tailscale, a private
 link between your own devices, carries it to your phone over HTTPS. A phone also has

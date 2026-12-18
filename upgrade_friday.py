@@ -1,4 +1,4 @@
-"""Installs or updates F.R.I.D.A.Y. in C:\\FRIDAY, reusing the downloads you have."""
+"""Installs or updates F.R.I.D.A.Y in C:\\FRIDAY, reusing the downloads you have."""
 import json
 import os
 import shutil
@@ -64,7 +64,7 @@ def shortcut(where, arguments):
 
 
 def main():
-    print("F.R.I.D.A.Y. UPDATE\n")
+    print("F.R.I.D.A.Y UPDATE\n")
     print("This gives her a window, and lets her listen in the background.")
     print("It installs no new packages.\n")
     old = HOME if complete(HOME) else find_old()

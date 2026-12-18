@@ -1,4 +1,4 @@
-"""F.R.I.D.A.Y.: a personal voice assistant.
+"""F.R.I.D.A.Y: a personal voice assistant.
 
 Say "Friday, ..." and she listens (faster-whisper, on this PC), asks Claude
 (Claude Code, on your subscription) and speaks the answer (Piper, on this PC).
@@ -37,7 +37,7 @@ BLOCK = 480  # 30 ms of sound
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 DEFAULTS = {
-    "name": "F.R.I.D.A.Y.",
+    "name": "F.R.I.D.A.Y",
     "wake_words": ["friday"],
     "call_me": "boss",
     "voice": "en_GB-jenny_dioco-medium",
@@ -69,6 +69,8 @@ def load_config():
     path = HERE / "config.json"
     if path.exists():
         cfg.update(json.loads(path.read_text(encoding="utf-8-sig")))
+    if cfg["name"] == "F.R.I.D.A.Y.":  # saved by versions before 17
+        cfg["name"] = "F.R.I.D.A.Y"
     return cfg
 
 
@@ -1039,7 +1041,7 @@ def check(cfg):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="F.R.I.D.A.Y. voice assistant")
+    parser = argparse.ArgumentParser(description="F.R.I.D.A.Y voice assistant")
     parser.add_argument("--check", action="store_true", help="test each part")
     args = parser.parse_args()
     try:
@@ -1051,7 +1053,7 @@ def main():
         print("\nStopped.")
         return 0
     except Exception as error:
-        print(f"\nF.R.I.D.A.Y. couldn't continue: {error}")
+        print(f"\nF.R.I.D.A.Y couldn't continue: {error}")
         return 1
 
 

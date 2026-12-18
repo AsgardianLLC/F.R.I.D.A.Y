@@ -6,12 +6,12 @@ PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#080e14">
-<title>F.R.I.D.A.Y.</title>
+<title>F.R.I.D.A.Y</title>
 <link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon-192.png">
 <link rel="stylesheet" href="/style.css"></head>
 <body>
 <canvas id="light" aria-hidden="true"></canvas>
-<header><h1 id="name">F.R.I.D.A.Y.</h1><time id="clock"></time></header>
+<header><h1 id="name">F.R.I.D.A.Y</h1><time id="clock"></time></header>
 <main>
   <button id="orb" aria-label="Talk to Friday, or stop her"></button>
   <div id="bar"><i></i></div>
@@ -78,7 +78,7 @@ APP = r"""
 const $=id=>document.getElementById(id);
 const COLORS={starting:[46,107,125],idle:[46,205,200],listening:[0,229,255],thinking:[226,166,62],
  speaking:[40,232,180],muted:[74,92,102],error:[214,72,72]};
-let me={name:'F.R.I.D.A.Y.',wake:'Friday',wait:15,chat:true,pause:1.1,sensitivity:3,fillers:[]};
+let me={name:'F.R.I.D.A.Y',wake:'Friday',wait:15,chat:true,pause:1.1,sensitivity:3,fillers:[]};
 let state='starting',message='',muted=false,loud=0,wantLoud=0;
 let audio=null,stream=null,node=null,analyser=null,source=null,lock=null;
 let lastAnswer='',run=0;                 // run: goes up to cancel whatever is under way
@@ -279,7 +279,7 @@ start();
 """
 
 MANIFEST = json.dumps({
-    "name": "F.R.I.D.A.Y.", "short_name": "Friday", "start_url": "/", "id": "/",
+    "name": "F.R.I.D.A.Y", "short_name": "Friday", "start_url": "/", "id": "/",
     "display": "standalone", "orientation": "portrait",
     "background_color": "#080e14", "theme_color": "#080e14",
     "icons": [{"src": f"/icon-{s}.png", "sizes": f"{s}x{s}", "type": "image/png",
