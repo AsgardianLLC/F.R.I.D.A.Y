@@ -1,0 +1,12 @@
+<resources>
+    <style name="Full" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#080E14</item>
+        <item name="android:colorAccent">#1CD8A4</item>
+    </style>
+    <style name="Panel" parent="Full">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.35</item>
+    </style>
+</resources>

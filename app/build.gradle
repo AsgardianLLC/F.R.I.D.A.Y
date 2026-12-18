@@ -1,0 +1,23 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.asgardian.friday'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.asgardian.friday'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '1'
+        resValue 'string', 'home', 'https://friday-phone-asgardian2.vercel.app/'
+    }
+    buildTypes {
+        release { }                     // unsigned: it's signed later, away from GitHub
+        debug {                         // only for the virtual phone: a pretend Friday on localhost
+            applicationIdSuffix '.test'
+            resValue 'string', 'home', 'http://localhost:47997/'
+        }
+    }
+    compileOptions { sourceCompatibility 17; targetCompatibility 17 }
+    lint { checkReleaseBuilds false }
+}
