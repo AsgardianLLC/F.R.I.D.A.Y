@@ -499,6 +499,15 @@ class Phone(unittest.TestCase):
         self.assertRaises(ValueError, self.link.ask, "Look", False, b"<html>")
         self.assertTrue(token)
 
+    def test_she_can_ask_for_the_camera(self):
+        self.brain.ask.side_effect = None
+        self.brain.ask.return_value = "[look]"
+        self.link.cfg.update(place="cloud", see_screen=False)
+        self.assertEqual(self.link.ask("Is this ripe?", False), {"look": True})
+        self.brain.ask.return_value = "Nearly, boss."
+        self.assertEqual(self.link.ask("Is this ripe?", False, b"\xff\xd8x")["answer"],
+                         "Nearly, boss.")
+
     def test_the_cloud_version_needs_its_key(self):
         import http.client
 

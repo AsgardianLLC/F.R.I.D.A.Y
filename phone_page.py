@@ -11,6 +11,7 @@ PAGE = """<!doctype html>
 <link rel="stylesheet" href="/style.css"></head>
 <body>
 <canvas id="light" aria-hidden="true"></canvas>
+<video id="lens" playsinline muted hidden></video>
 <header><h1 id="name">F.R.I.D.A.Y</h1><time id="clock"></time></header>
 <main>
   <button id="orb" aria-label="Talk to Friday, or stop her"></button>
@@ -42,6 +43,7 @@ body{background:#080e14;color:#d8f8ff;font:16px/1.45 Bahnschrift,system-ui,sans-
  radial-gradient(circle at 50% 32%,#0e2836,#080e14 70%);
  background-size:30px 30px,30px 30px,auto}
 #light{position:fixed;left:0;top:0;pointer-events:none}
+#lens{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:5;background:#080e14}
 header{display:flex;justify-content:space-between;align-items:baseline;
  padding:calc(14px + env(safe-area-inset-top)) 18px 0}
 h1,time,#status,footer button{font-family:ui-monospace,"Roboto Mono",Consolas,monospace}
@@ -90,6 +92,7 @@ let state='starting',message='',muted=false,loud=0,wantLoud=0;
 let audio=null,stream=null,node=null,analyser=null,source=null,lock=null;
 let lastAnswer='',run=0;                 // run: goes up to cancel whatever is under way
 let waitFrom=0,waitFor=0;
+let picking=false;                       // choosing a photo, so don't start listening yet
 let photo=null;                          // goes along with your next question
 const cloud='cloud' in document.body.dataset;   // true when she doesn't run on your PC
 
@@ -211,7 +214,8 @@ async function converse(startNow){
     if(h.unfinished||talkingNow())set('listening');
     text=await rest(text,h.unfinished,mine);if(run!==mine)return;if(!text)continue}
    deaf();
-   const sent=photo;photo=null;$('show').textContent='SHOW HER';
+   let sent=photo;photo=null;$('show').textContent='SHOW HER';
+   if(cloud&&!sent&&LOOK.test(text)){set('thinking','LET ME SEE');sent=await lookAround(mine);if(run!==mine||!sent)return}
    set('thinking');if(!talking)add(sent?'YOU, WITH A PHOTO':'YOU',text);
    const asking=post('/ask',{text,followup:talking&&!sent,picture:sent}).then(async r=>{const a=await r.json();
     if(!r.ok)throw new Error(a.error||'problem');return a});asking.catch(()=>{});
@@ -220,6 +224,10 @@ async function converse(startNow){
    if(!answer&&!talking&&me.fillers.length){
     await say([me.fillers[Math.floor(Math.random()*me.fillers.length)]],mine);if(run!==mine)return;set('thinking')}
    answer=await asking;if(run!==mine)return;
+   if(answer.look){                          // she wants to see it for herself
+    set('thinking','LET ME SEE');sent=await lookAround(mine);if(run!==mine||!sent)return;set('thinking');
+    const r=await post('/ask',{text,followup:false,picture:sent});answer=await r.json();
+    if(!r.ok)throw new Error(answer.error||'problem');if(run!==mine)return}
    if(answer.ignored){photo=sent;talking=false;listen();continue}
    if(talking)add(sent?'YOU, WITH A PHOTO':'YOU',text);
    lastAnswer=answer.answer;add(me.name,answer.answer);
@@ -231,7 +239,8 @@ async function converse(startNow){
 async function openMic(){
  if(!audio){audio=new AudioContext({sampleRate:16000});await audio.audioWorklet.addModule('/worklet.js');
   analyser=audio.createAnalyser();analyser.fftSize=512;analyser.connect(audio.destination)}
- await audio.resume();
+ await Promise.race([audio.resume(),new Promise(ok=>setTimeout(ok,900))]);
+ if(audio.state!=='running')throw new Error('tap');   // Chrome wants a tap first
  if(!stream){stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,
    autoGainControl:false,channelCount:1}});
   node=new AudioWorkletNode(audio,'mic');node.port.onmessage=e=>heardBlock(e.data);
@@ -243,7 +252,8 @@ function closeMic(){run++;if(source)try{source.stop()}catch{}
  deaf();ears.levels=[];if(lock)lock.release().catch(()=>{});lock=null}
 
 async function begin(startNow){
- try{await openMic()}catch(e){set('error',e.name==='NotAllowedError'?'ALLOW THE MIC FOR THIS SITE, THEN TAP':'NO MICROPHONE FOUND. TAP TO RETRY');return}
+ try{await openMic()}catch(e){if(e.message==='tap')return set('starting','TAP THE LIGHT TO START');
+  set('error',e.name==='NotAllowedError'?'ALLOW THE MIC FOR THIS SITE, THEN TAP':'NO MICROPHONE FOUND. TAP TO RETRY');return}
  muted=false;$('mic').textContent='MIC OFF';converse(startNow)}
 
 $('orb').onclick=()=>{if(!$('pair').hidden)return;
@@ -256,16 +266,40 @@ $('mic').onclick=()=>{if(!$('pair').hidden)return;if(muted||!stream)return begin
 $('copy').onclick=async()=>{if(!lastAnswer)return;try{await navigator.clipboard.writeText(lastAnswer);
  $('copy').textContent='COPIED'}catch{$('copy').textContent="COULDN'T COPY"}
  setTimeout(()=>$('copy').textContent='COPY LAST',1800)};
+// Her eyes: the back camera, on only for the moment she looks.
+const LOOK=/\b(?:what am i (?:looking at|seeing|holding)|what (?:do|can) you see|(?:can|do) you see (?:this|that|it)|(?:look at|check out|read) (?:this|that|these|those)(?! (?:week|month|year|site|website|page|article|email))|what does (?:this|that|it) say|(?:use|open|through|with) (?:my|the|your) camera|in front of me)\b|\bwhat(?:'s|\u2019s| is| are) (?:this|that|these|those)(?: thing| things)?[?.! ]*$/i;
+async function lookAround(mine){
+ const lens=$('lens');let eye;
+ const fail=why=>{if(run===mine){run++;set('error',why)}return null};
+ try{eye=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}
+ catch(e){return fail(e.name==='NotAllowedError'?'ALLOW THE CAMERA FOR FRIDAY, THEN TAP':"THE CAMERA DIDN'T OPEN. TAP TO GO ON")}
+ try{
+  lens.srcObject=eye;lens.hidden=false;await lens.play();
+  await new Promise(ok=>setTimeout(ok,1600));            // time to aim and focus
+  if(run!==mine)return null;
+  if(!lens.videoWidth)return fail("THE CAMERA DIDN'T OPEN. TAP TO GO ON");
+  const k=Math.min(1,1600/Math.max(lens.videoWidth,lens.videoHeight)),c=document.createElement('canvas');
+  c.width=Math.round(lens.videoWidth*k);c.height=Math.round(lens.videoHeight*k);
+  c.getContext('2d').drawImage(lens,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.85).split(',')[1]
+ }finally{eye.getTracks().forEach(t=>t.stop());lens.srcObject=null;lens.hidden=true}}
 async function shrink(file){                 // small enough to send, big enough to read
  const p=await createImageBitmap(file),k=Math.min(1,1800/Math.max(p.width,p.height)),c=document.createElement('canvas');
  c.width=Math.round(p.width*k);c.height=Math.round(p.height*k);c.getContext('2d').drawImage(p,0,0,c.width,c.height);
  return c.toDataURL('image/jpeg',.85).split(',')[1]}
-$('show').onclick=()=>{if($('pair').hidden)$('photo').click()};
-$('photo').onchange=async()=>{const f=$('photo').files[0];$('photo').value='';if(!f)return;
+$('show').onclick=()=>{if($('pair').hidden){picking=true;$('photo').click()}};
+$('photo').addEventListener('cancel',()=>{picking=false;openReady()});
+$('photo').onchange=async()=>{picking=false;const f=$('photo').files[0];$('photo').value='';if(!f)return;
  try{photo=await shrink(f)}catch{set('error',"COULDN'T OPEN THAT PICTURE. TAP TO GO ON");return}
  $('show').textContent='PHOTO READY';begin(true)};
 document.addEventListener('visibilitychange',()=>{   // never listens while hidden
- if(document.hidden){if(stream){closeMic();set('starting','TAP THE LIGHT TO START')}}});
+ if(document.hidden){if(stream){closeMic();set('starting','TAP THE LIGHT TO START')}}
+ else openReady()});
+// Opened from her icon with the mic already allowed: she's listening straight away.
+async function openReady(){
+ if(!installed()||muted||stream||!$('pair').hidden||$('talk').hidden||picking)return false;
+ try{if((await navigator.permissions.query({name:'microphone'})).state!=='granted')return false}catch{return false}
+ begin(true);return true}
 
 // ------------------------------------------------------------------ install
 let offer=null;                          // Chrome's own install box, once it's ready
@@ -285,15 +319,17 @@ $('pair').onsubmit=async e=>{e.preventDefault();
  if(r&&r.ok){$('code').value='';start()}
  else set('error',r?'THAT CODE DIDN\'T WORK. GET A NEW ONE':"CAN'T REACH THE PC")};
 async function start(){
- if(cloud)set('starting','WAKING HER UP');
+ let early=false;
+ if(cloud){set('starting','WAKING HER UP');early=await openReady()}   // you can talk while she wakes
  try{const r=await fetch('/hello',{credentials:'same-origin'}),h=await r.json();
-  if(h.setup)return set('error',h.setup);
+  if(h.setup){closeMic();return set('error',h.setup)}
   if(!r.ok)throw new Error(h.error);
   me={...me,...h};
   $('name').textContent=me.name;
   if(!h.paired)return showPair();
-  $('pair').hidden=true;$('talk').hidden=false;set('starting','TAP THE LIGHT TO START')
- }catch{set('error',cloud?"SHE DIDN'T WAKE UP. REFRESH THE PAGE":"CAN'T REACH HER. IS THE PC ON?")}}
+  $('pair').hidden=true;$('talk').hidden=false;
+  if(!early&&!stream&&!await openReady())set('starting','TAP THE LIGHT TO START')
+ }catch{closeMic();set('error',cloud?"SHE DIDN'T WAKE UP. REFRESH THE PAGE":"CAN'T REACH HER. IS THE PC ON?")}}
 
 // ---------------------------------------------------------------- her light
 const canvas=$('light'),g=canvas.getContext('2d'),N=1500,pts=[];

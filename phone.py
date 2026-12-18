@@ -261,7 +261,19 @@ class PhoneLink:
                 picture = more.get("picture") or (photos.pop() if photos else None)
                 return self.brain.ask(words, followup=followup, picture=picture)
 
+            wants = []
+            if cfg["place"] == "cloud" and not photo:  # she may ask for the camera
+                plain = ask
+
+                def ask(words, **more):
+                    said = plain(words, **more)
+                    if said.strip().lower() == "[look]":
+                        wants.append(True)
+                    return said
+
             answer = self.friday.answer_question(self.brain, cfg, quiet, text, ask)
+            if wants:
+                return {"look": True}
         if answer is None:
             return {"ignored": True}
         self.screen.heard(text)
