@@ -16,6 +16,8 @@ PAGE = """<!doctype html>
   <button id="orb" aria-label="Talk to Friday, or stop her"></button>
   <div id="bar"><i></i></div>
   <p id="status" role="status">CONNECTING</p>
+  <button id="install" hidden>INSTALL FRIDAY ON THIS PHONE</button>
+  <p id="how" hidden>Tap Chrome's three dots, then "Add to Home screen" or "Install app".</p>
   <form id="pair" hidden>
     <label for="code">Click PHONE in her window on your PC, then type the code here.</label>
     <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000">
@@ -58,6 +60,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;p
 #talk b:first-child{margin-top:0}
 #talk p{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 #talk p.me{color:#8fc6d2}
+#install{flex:none;margin:0 0 12px;padding:13px 20px;min-height:46px;font-size:15px;font-weight:700;
+ background:#1cd8a4;color:#04120d;border:0;border-radius:6px}
+#install:focus-visible{outline:2px solid #00e5ff;outline-offset:2px}
+#how{max-width:340px;text-align:center;margin:0 0 12px}
 form{display:flex;flex-direction:column;gap:12px;max-width:340px;text-align:center}
 #code{font:28px ui-monospace,monospace;letter-spacing:.3em;text-align:center;padding:10px;
  background:#0b1820;color:#d8f8ff;border:1px solid #2e6b7d}
@@ -233,6 +239,17 @@ $('photo').onchange=async()=>{const f=$('photo').files[0];$('photo').value='';if
  $('show').textContent='PHOTO READY';begin(true)};
 document.addEventListener('visibilitychange',()=>{   // never listens while hidden
  if(document.hidden){if(stream){closeMic();set('starting','TAP THE LIGHT TO START')}}});
+
+// ------------------------------------------------------------------ install
+let offer=null;                          // Chrome's own install box, once it's ready
+const installed=()=>matchMedia('(display-mode: standalone)').matches;
+$('install').hidden=installed();
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e;$('install').hidden=false;$('how').hidden=true});
+addEventListener('appinstalled',()=>{offer=null;$('install').hidden=$('how').hidden=true});
+$('install').onclick=async()=>{
+ if(!offer){$('how').hidden=!$('how').hidden;return}   // not offered: say where it is in Chrome's menu
+ const box=offer;offer=null;box.prompt();
+ if((await box.userChoice).outcome==='accepted')$('install').hidden=true};
 
 // ------------------------------------------------------------------ pairing
 function showPair(){closeMic();$('pair').hidden=false;$('talk').hidden=true;set('starting','NOT PAIRED YET')}
