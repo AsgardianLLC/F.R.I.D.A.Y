@@ -7,13 +7,13 @@ import phone_page
 
 OUT = Path(sys.argv[2])
 # The virtual phone hears silence, so the page is told that somebody spoke once.
-SPEAK = """<script>
+SPEAK = """
 {let once=0;phrase=()=>new Promise(ok=>{if(!once++)setTimeout(()=>ok(new Int16Array(16000)),4000);
   else setTimeout(()=>ok(null),6000)});talkingNow=()=>false;
  const note=m=>fetch('/note',{method:'POST',headers:{'X-Friday':'1'},body:m});
  const real=openMic;openMic=async()=>{await real();note('mic open, '+navigator.userAgent)};
  addEventListener('error',e=>note('ERROR '+e.message))}
-</script></body>"""
+"""
 
 
 def tone():
@@ -44,7 +44,9 @@ class H(http.server.BaseHTTPRequestHandler):
             kind, body = phone_page.FILES[path]
             body = body() if callable(body) else body
             if path == "/":
-                body = body.replace("<body>", "<body data-cloud>").replace("</body>", SPEAK)
+                body = body.replace("<body>", "<body data-cloud>")
+            if path == "/app.js":
+                body += SPEAK
             return self.out(body if isinstance(body, bytes) else body.encode(), kind)
         self.send_error(404)
 
