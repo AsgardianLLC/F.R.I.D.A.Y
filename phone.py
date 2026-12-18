@@ -264,6 +264,9 @@ class PhoneLink:
         self.screen.heard(text)
         self.screen.answered(self.cfg["name"], answer)
         spoken = self.friday.speakable(answer, self.cfg["name"])
+        problem = getattr(self.brain, "problem", "")
+        if isinstance(problem, str) and problem:  # show the reason, but don't read it out
+            answer = f"{answer} ({problem})"
         return {"answer": self.friday.speakable(answer), "pieces": self.friday.phrases(spoken)}
 
     def say(self, text):
