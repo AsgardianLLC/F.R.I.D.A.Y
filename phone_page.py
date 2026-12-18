@@ -98,8 +98,9 @@ const inApp=navigator.userAgent.includes('FridayApp/');   // the real Android ap
 let screen=null;                         // what was on the phone when the side button was held
 const cloud='cloud' in document.body.dataset;   // true when she doesn't run on your PC
 
+const sees=()=>!!screen&&Date.now()-screen.at<300000;
 function set(s,m){state=s;message=m||{starting:'CONNECTING',idle:`SAY "${me.wake.toUpperCase()}" OR TAP THE LIGHT`,
- listening:"GO AHEAD, I'M LISTENING",thinking:'THINKING',speaking:'TAP THE LIGHT TO STOP HER',
+ listening:sees()?'I CAN SEE YOUR SCREEN. ASK AWAY':"GO AHEAD, I'M LISTENING",thinking:'THINKING',speaking:'TAP THE LIGHT TO STOP HER',
  muted:'MIC OFF. TAP THE LIGHT TO TURN ON',error:'TAP THE LIGHT TO TRY AGAIN'}[s];
  $('status').textContent=message}
 
@@ -274,9 +275,9 @@ $('copy').onclick=async()=>{if(!lastAnswer)return;try{await navigator.clipboard.
  setTimeout(()=>$('copy').textContent='COPY LAST',1800)};
 // The Android app hands over a picture of the screen she was called from.
 window.fridayScreen=picture=>{screen=picture?{picture,at:Date.now()}:null;
- if(screen&&(state==='listening'||state==='idle'))$('status').textContent='I CAN SEE YOUR SCREEN. ASK AWAY'};
+ if(screen&&(state==='listening'||state==='idle'))$('status').textContent=message='I CAN SEE YOUR SCREEN. ASK AWAY'};
 const CAMERA=/\b(?:camera|lens|in front of me|holding)\b/i,SCREEN=/\b(?:my|the|this) (?:phone|screen|page|app|post|video|article|message|text|picture|photo|email)\b/i;
-const onScreen=text=>screen&&Date.now()-screen.at<300000&&!CAMERA.test(text);
+const onScreen=text=>sees()&&!CAMERA.test(text);
 // Her eyes: the back camera, on only for the moment she looks.
 const LOOK=/\b(?:what am i (?:looking at|seeing|holding)|what (?:do|can) you see|(?:can|do) you see (?:this|that|it)|(?:look at|check out|read) (?:this|that|these|those)(?! (?:week|month|year|site|website|page|article|email))|what does (?:this|that|it) say|(?:use|open|through|with) (?:my|the|your) camera|in front of me)\b|\bwhat(?:'s|\u2019s| is| are) (?:this|that|these|those)(?: thing| things)?[?.! ]*$/i;
 async function lookAround(mine){
