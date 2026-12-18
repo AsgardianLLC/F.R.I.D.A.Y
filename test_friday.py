@@ -15,6 +15,7 @@ import numpy as np
 
 import eyes
 import friday
+import pages
 import updater
 
 PATTERN = friday.wake_pattern(["friday"])
@@ -118,6 +119,19 @@ class Conversation(unittest.TestCase):
         with mock.patch.object(eyes, "look") as look:
             self.talk(["friday what am I looking at"], see_screen=False)
         look.assert_not_called()
+
+    def test_opens_pages(self):
+        with mock.patch.object(pages, "read", return_value=("PAGE WORDS", None)) as read:
+            asked, spoken = self.talk(["friday what does my site say"],
+                                      {"what does my site say": "[open https://a.com/x]"},
+                                      web_search=True)
+        read.assert_called_once_with("https://a.com/x")
+        self.assertIn("PAGE WORDS", asked[1][0])
+        self.assertIn("ok", spoken)
+        with mock.patch.object(pages, "read") as read:
+            _, spoken = self.talk(["friday hi"], {"hi": "[open https://a.com]"})
+        read.assert_not_called()
+        self.assertFalse(any("[open" in line for line in spoken))
 
     def test_screen_problem_is_spoken(self):
         with mock.patch.object(eyes, "look", side_effect=OSError("no")):
@@ -267,6 +281,22 @@ class BrainTest(unittest.TestCase):
                            ({"loggedIn": False}, False)]:
             brain = self.brain(f"print(json.dumps({status!r}))")
             self.assertEqual(brain.login_problem() is None, ok)
+
+
+class Pages(unittest.TestCase):
+    def test_words(self):
+        title, text, links = pages.to_text(
+            "<html><head><title>Shop</title><style>x{}</style></head><body><script>no()</script>"
+            "<h1>Big  sale</h1><p>Only <b>$17</b> a month</p><a href='/#/grade'>Grade</a>"
+            "<svg><text>no</text></svg></body></html>", "https://a.com/")
+        self.assertEqual((title, text), ("Shop", "Big sale\nOnly $17 a month\nGrade"))
+        self.assertEqual(links, ["https://a.com/#/grade"])
+
+    def test_only_public_sites(self):
+        for bad in ["http://127.0.0.1", "http://localhost:47613", "http://192.168.1.1",
+                    "file:///C:/Users", "http://10.0.0.5/x", "http://[::1]/", "https://u:p@a.com"]:
+            with self.assertRaises(ValueError, msg=bad):
+                pages.check(bad)
 
 
 class Eyes(unittest.TestCase):

@@ -52,6 +52,7 @@ Each one brings its own helper packages. They all go in the `.venv` folder here.
 - What you say with "Friday" goes to Claude as text. Your audio never does.
 - Claude Code keeps its usual conversation history on this PC, in your user folder under `.claude`.
 - After setup, only Claude Code goes online. With `web_search` on, it also opens the websites she looks at, straight from this PC, the way a browser would.
+- Sites that need JavaScript are opened in the Edge or Chrome on this PC, out of sight, with a blank profile: none of your sign-ins or history. She only reads them.
 - Clicking Update asks GitHub for the newest version. She never checks by herself.
 - She only looks at your screen when you ask about it. That one picture goes to Claude with your question, so close anything private first. It isn't saved in this folder, but Claude Code keeps it in its conversation history on this PC.
 - `about_me.txt` is sent to Claude with your questions, so keep private things out of it.
