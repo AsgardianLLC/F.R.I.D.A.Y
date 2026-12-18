@@ -39,7 +39,7 @@ def read_file(path, since):
                 return []
             when = datetime.datetime.fromisoformat(
                 entry["timestamp"].replace("Z", "+00:00")).timestamp()
-            text = words(entry["message"]).strip()
+            text = words(entry["message"]).replace("\r\n", "\n").strip()  # Windows line ends
         except (ValueError, KeyError, AttributeError, TypeError):
             continue
         if when < since or not text:

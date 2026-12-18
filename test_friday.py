@@ -299,14 +299,14 @@ class Transcript(unittest.TestCase):
 
             part = lambda t: [{"type": "text", "text": t}]
             (folder / "a.jsonl").write_text("\n".join([
-                "not json", line(1, "user", f"{stamp}\ncheck my site"),
+                "not json", line(1, "user", f"{stamp}\r\ncheck my site"),
                 line(2, "assistant", part("Let me look.")),
                 line(3, "user", [{"type": "tool_result", "content": "junk"}]),
                 line(4, "assistant", part("[open https://a.com]")),
-                line(5, "user", f"{stamp}\nHere is https://a.com as\nLOTS\n\n"
+                line(5, "user", f"{stamp}\r\nHere is https://a.com as\r\nLOTS\r\n\r\n"
                                 "Now answer what I asked: check my site"),
                 line(6, "assistant", part("Two problems. One, ...")),
-                line(7, "user", f"{stamp} (follow-up)\nboys, dinner"),
+                line(7, "user", f"{stamp} (follow-up)\r\nboys, dinner"),
                 line(8, "assistant", part("[ignore]")),
                 line(9, "user", [{"type": "image"}, *part(f"{stamp}\nHere's my screen. and this?")]),
                 line(10, "assistant", part("That's fine.")),
