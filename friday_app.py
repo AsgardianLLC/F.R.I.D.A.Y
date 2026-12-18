@@ -17,6 +17,7 @@ import numpy as np
 
 import friday
 import phone
+import phone_page
 import transcript
 import updater
 from light import Light
@@ -149,7 +150,14 @@ class App:
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title(cfg["name"])
-        self.root.overrideredirect(True)
+        self.root.resizable(False, False)
+        self.bare = False  # only the little card has no title bar or taskbar button
+        self.tucked = False  # minimized before the card popped up, so it goes back there
+        try:
+            self.icon = tk.PhotoImage(data=phone_page.icon(64))
+            self.root.iconphoto(True, self.icon)
+        except tk.TclError:
+            pass  # she works the same with the plain icon
         self.root.configure(bg="#070a12")
         self.screen.window = self.root.winfo_id()
         self.zoom = max(1.0, self.root.winfo_fpixels("1i") / 96)
@@ -239,11 +247,12 @@ class App:
             self.w, self.h, x, y = sw, sh, 0, 0
         else:
             want = (380, 470) if self.small else (940, 560)
-            self.w, self.h = min(px(want[0]), sw - px(40)), min(px(want[1]), sh - px(80))
-            x, y = sw - self.w - px(20), sh - self.h - px(60)
+            self.w, self.h = min(px(want[0]), sw - px(40)), min(px(want[1]), sh - px(110))
+            x, y = sw - self.w - px(20), sh - self.h - px(60 if self.small else 95)
             if self.place and not self.small:
                 x, y = self.place
-        self.root.geometry(f"{self.w}x{self.h}+{x}+{y}")
+        if not self.full:
+            self.root.geometry(f"{self.w}x{self.h}+{x}+{y}")
         big = 1.35 if self.full else 1
         self.code = lambda n, *style: ("Consolas", int(n * big), *style)
         self.plain = lambda n, *style: ("Bahnschrift", int(n * big), *style)
@@ -355,27 +364,91 @@ class App:
             c.tag_bind(item, "<Leave>", lambda _, j=item: c.itemconfigure(j, fill=SOFT))
             self.buttons[key] = (item, action)
 
-    def show(self, by_itself=False):
-        if not self.visible:
-            self.came_by_itself = by_itself
-            if not self.full and self.small != by_itself:
-                self.small = by_itself
-                self.layout()
-            self.visible = True
-            self.root.deiconify()
-        self.quiet_since = time.monotonic()
+    def minimized(self):
+        return self.visible and self.root.state() == "iconic"
+
+    def dress(self):
+        """A normal window with a title bar and taskbar button. The card has neither."""
+        if self.bare != self.small:
+            self.bare = self.small
+            self.root.withdraw()  # Windows only notices the change on a hidden window
+            self.root.overrideredirect(self.bare)
+            self.root.update_idletasks()
+
+    def dark_title(self):
+        if os.name != "nt" or self.bare:
+            return
+        import ctypes
+        from ctypes import wintypes
+        try:
+            user = ctypes.WinDLL("user32")
+            user.GetAncestor.restype = wintypes.HWND
+            user.GetAncestor.argtypes = wintypes.HWND, wintypes.UINT
+            paint = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
+            paint.argtypes = wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD
+            on = ctypes.c_int(1)
+            paint(user.GetAncestor(self.root.winfo_id(), 2), 20, ctypes.byref(on), 4)
+        except (AttributeError, OSError):
+            pass  # older Windows: a light title bar
+
+    def come_forward(self):
+        """In front once. After that, whatever you click goes over her."""
         self.root.attributes("-topmost", True)
         self.root.lift()
+        self.root.attributes("-topmost", False)
+
+    def show(self, by_itself=False):
+        self.quiet_since = time.monotonic()
+        if by_itself and self.visible:
+            if not self.minimized():
+                return  # already open, maybe behind something: leave it where you put it
+            self.tucked = True
+            self.visible = False
+        if not self.visible:
+            self.came_by_itself = by_itself
+            if self.small != by_itself or self.full and by_itself:
+                if self.full:
+                    self.set_full(False)
+                self.small = by_itself
+                self.dress()
+                self.layout()
+            self.visible = True
+        self.root.deiconify()
+        self.dark_title()
+        self.come_forward()
+        if not by_itself:
+            self.tucked = False
+            self.root.focus_force()
 
     def hide(self):
-        self.visible = False
+        self.visible = self.tucked = False
         self.root.withdraw()
 
+    def put_card_away(self):
+        """The card leaves by itself. If she was minimized, she goes back to the taskbar."""
+        tucked = self.tucked
+        self.hide()
+        if tucked:
+            self.small = self.came_by_itself = False
+            self.dress()
+            self.layout()
+            self.root.iconify()
+            self.visible = True
+
+    def set_full(self, full):
+        self.full = full
+        self.root.resizable(full, full)  # a fixed size would refuse to fill the screen
+        self.root.attributes("-fullscreen", full)
+
     def toggle_full(self):
-        self.full = not self.full
-        self.small = False
-        self.came_by_itself = False
+        was_card = self.small
+        self.small = self.came_by_itself = self.tucked = False
+        self.dress()
+        if was_card:
+            self.root.deiconify()
+        self.set_full(not self.full)
         self.layout()
+        self.dark_title()
 
     def toggle_mic(self):
         event = self.screen.muted
@@ -651,6 +724,8 @@ class App:
     def tick(self):
         now = time.monotonic()
         screen = self.screen
+        if self.visible and not (self.small or self.full or self.minimized()):
+            self.place = (self.root.winfo_x(), self.root.winfo_y())  # reopen where you left her
         if screen.quit.is_set() and self.quit_at is None:
             self.quit_at = now
         if self.quit_at and (not self.worker.is_alive() or now - self.quit_at > 4):
@@ -660,7 +735,7 @@ class App:
             self.hide()
         if self.show_requested.is_set():
             self.show_requested.clear()
-            if self.small:  # clicked open: swap the little card for the full window
+            if self.small and self.visible:  # swap the little card for the full window
                 self.hide()
             self.show()
             self.came_by_itself = False
@@ -679,8 +754,8 @@ class App:
             self.quiet_since = now
         if (self.visible and self.came_by_itself
                 and now - self.quiet_since > self.cfg["popup_seconds"]):
-            self.hide()
-        if self.visible:
+            self.put_card_away()
+        if self.visible and not self.minimized():
             self.draw(min(0.1, now - self.last))
         self.last = now
         busy = screen.state in ("listening", "followup", "looking", "opening", "thinking", "speaking")
@@ -759,6 +834,10 @@ def main():
         import ctypes
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text
+        except (AttributeError, OSError):
+            pass
+        try:  # her own taskbar button, not Python's
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Asgardian.Friday")
         except (AttributeError, OSError):
             pass
     if sys.stdout is None:  # started without a console

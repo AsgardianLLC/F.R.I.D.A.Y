@@ -22,7 +22,9 @@ Double-click `start_friday.bat`, or the FRIDAY icon on the desktop.
 | Say "that's all" or "never mind", or click the light while she waits | She stops waiting until the next "Friday" |
 | Click the light while she talks | She stops |
 | Say "Friday, start over" | She forgets the conversation so far |
-| Click Hide, or press Esc | The window goes away and **she keeps listening** |
+| Click another window | It goes in front of her, like any other app. She keeps listening |
+| Minimize her | She waits on the taskbar and **keeps listening** |
+| Click Hide, the X, or press Esc | The window goes away completely and **she keeps listening** |
 | Ask "What am I looking at?" or "Friday, read this on my screen" | She takes one picture of the monitor your mouse is on, and answers |
 | Click Transcript | Everything said in the last 24 hours, ready to copy |
 | Say "Friday, copy that" | Her last answer is copied, ready to paste |
@@ -30,7 +32,7 @@ Double-click `start_friday.bat`, or the FRIDAY icon on the desktop.
 | Click Mic off | The microphone is fully off until you turn it on |
 | Click Quit, or say "Friday, shut down" | She closes completely |
 
-When she's hidden, she pops up as you ask something, then hides again. Click the desktop icon to bring her back yourself.
+When she's hidden or minimized, a small card pops up as you ask something, then goes away by itself. Click the desktop icon to bring her back yourself.
 
 She can't hear you while she's talking, so wait for her to finish. She only works while the PC is on, awake and signed in.
 
