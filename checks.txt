@@ -1,0 +1,12 @@
+--- can she be picked as the assistant?
+com.asgardian.friday.test
+com.asgardian.friday.test/com.asgardian.friday.AssistantService
+      topResumedActivity=ActivityRecord{b54a9b5 u0 com.asgardian.friday.test/com.asgardian.friday.PanelActivity t11}
+    topResumedActivity=ActivityRecord{291c85d u0 com.android.settings/.Settings$WifiSettingsActivity t9}
+--- her ears, with the app closed
+  * ServiceRecord{1c38f47 u0 com.asgardian.friday.test/org.chromium.content.app.SandboxedProcessService0:0 c:com.asgardian.friday.test}
+  * ServiceRecord{f181b09 u0 com.asgardian.friday.test/com.asgardian.friday.Listen c:com.asgardian.friday.test}
+    isForeground=true foregroundId=7 types=0x00000080 foregroundNoti=Notification(channel=ears shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 actions=1 vis=PRIVATE)
+  * ServiceRecord{a097543 u0 com.asgardian.friday.test/com.asgardian.friday.AssistantService c:android}
+      topResumedActivity=ActivityRecord{1cc019d u0 com.asgardian.friday.test/com.asgardian.friday.PanelActivity t17}
+still listening: 3
