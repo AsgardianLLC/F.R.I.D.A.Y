@@ -200,6 +200,11 @@ async function say(pieces,mine){
  if(run===mine)listen()}
 
 // ------------------------------------------------------------- conversation
+// The Android app heard "Friday, ..." while she was closed and hands over what you said.
+let handed=null;
+window.fridayHeard=b64=>{const raw=atob(b64),pcm=new Int16Array(raw.length>>1);
+ for(let i=0;i<pcm.length;i++)pcm[i]=raw.charCodeAt(2*i)|raw.charCodeAt(2*i+1)<<8;
+ handed=pcm;if(stream&&!muted)converse(false)};
 async function converse(startNow){
  const mine=++run;let talking=false;listen();
  if(source)try{source.stop()}catch{}
@@ -207,10 +212,12 @@ async function converse(startNow){
   for(;;){
    if(run!==mine||muted)return;
    let text='';
-   if(talking||startNow){startNow=false;set('listening');text=await words(me.wait,mine);
+   const given=handed;handed=null;
+   if((talking||startNow)&&!given){startNow=false;set('listening');text=await words(me.wait,mine);
     if(run!==mine)return;if(!text){talking=false;continue}}
-   else{set('idle');waitFor=0;const pcm=await phrase(0);if(run!==mine)return;if(!pcm)continue;
-    const h=await hear(pcm,'wake');if(run!==mine)return;
+   else{if(given)set('thinking','GOT IT');else{set('idle');waitFor=0}
+    const pcm=given||await phrase(0);if(run!==mine)return;if(!pcm)continue;
+    const h=await hear(pcm,given?'reply':'wake');if(run!==mine)return;
     if(h.command===null||h.done)continue;
     if(!h.command&&!talkingNow()){await say([`Yeah, ${me.boss}?`],mine);if(run!==mine)return;startNow=true;continue}
     text=h.command;
