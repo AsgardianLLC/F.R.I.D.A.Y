@@ -38,15 +38,20 @@ adb shell input keyevent HOME; sleep 2
 adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground" | tee -a $OUT/checks.txt
 adb shell cmd statusbar expand-notifications; sleep 2; shot 10_notification; adb shell cmd statusbar collapse
 hear() { adb shell am broadcast -a com.asgardian.friday.HEAR -n $P/com.asgardian.friday.TestEars --es file $1 >/dev/null; sleep ${2:-6}; }
-for f in remote.wav see_you_friday.wav; do hear $f; done
-hear where_are_you.wav 4; shot 11_ringing
-adb shell dumpsys audio | grep -iE "STREAM_ALARM|player.*usage=USAGE_ALARM" | head -5 | tee -a $OUT/checks.txt
+echo "--- things that should NOT set her off" >> $OUT/pretend.log
+for f in remote.wav working_friday.wav cant_on_friday.wav friday_alone.wav; do hear $f 7; done
+shot 11_still_closed
+hear where_are_you.wav 4; shot 12_ringing
 adb shell am startservice -n $P/com.asgardian.friday.Listen -a found >/dev/null; sleep 2
 hear wheres_my_phone_noisy.wav 3; adb shell input keyevent KEYCODE_WAKEUP; sleep 2
 hear where_are_you_woman_noisy.wav 3; adb shell am startservice -n $P/com.asgardian.friday.Listen -a found >/dev/null
 adb shell am start -a android.settings.WIFI_SETTINGS; sleep 4
-hear friday.wav 12; shot 12_opened_by_name
+echo "--- Friday, what's the weather outside?" >> $OUT/pretend.log
+hear friday_weather_noisy.wav 14; shot 13_asked_while_closed
 adb shell dumpsys activity activities | grep -E "topResumed" | tee -a $OUT/checks.txt
+adb shell input keyevent HOME; sleep 3
+echo "--- Friday, I need you to open this." >> $OUT/pretend.log
+hear friday_open_this.wav 14; shot 14_second_request
 adb shell input keyevent HOME; sleep 3
 adb shell dumpsys activity services $P | grep -cE "Listen" | sed 's/^/still listening: /' | tee -a $OUT/checks.txt
 adb logcat -d -s FridayTest:* Friday:* | tee $OUT/ears.txt | tail -40

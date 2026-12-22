@@ -113,6 +113,8 @@ abstract class Face extends Activity {
         if (!ready) return;  // still loading: onPageFinished will do it
         String picture = Screen.take();
         if (picture != null) web.evaluateJavascript("window.fridayScreen&&fridayScreen('" + picture + "')", null);
+        String said = Heard.take();  // after the screen, in case you asked about it
+        if (said != null) web.evaluateJavascript("window.fridayHeard&&fridayHeard('" + said + "')", null);
     }
 
     private class Pages extends WebViewClient {

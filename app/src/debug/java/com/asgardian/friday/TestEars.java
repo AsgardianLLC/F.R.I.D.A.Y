@@ -15,7 +15,7 @@ public class TestEars extends BroadcastReceiver {
         new Thread(() -> {
             try (InputStream sound = c.getAssets().open("heard/" + name)) {
                 if (Listen.live == null || !Listen.live.ready()) Log.i("FridayTest", name + ": not listening");
-                else Log.i("FridayTest", name + ": " + Listen.live.hearFile(sound).replaceAll("\\s+", " "));
+                else { Log.i("FridayTest", "playing " + name); Listen.live.hearFile(sound); }
             } catch (Exception e) {
                 Log.e("FridayTest", name, e);
             }

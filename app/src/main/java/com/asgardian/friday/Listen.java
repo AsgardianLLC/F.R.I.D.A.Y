@@ -20,10 +20,12 @@ import android.util.Log;
 import org.vosk.LibVosk;
 import org.vosk.LogLevel;
 import org.vosk.Model;
-import org.vosk.Recognizer;
-import org.vosk.android.RecognitionListener;
-import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
+
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.os.SystemClock;
 
 import java.io.InputStream;
 
@@ -31,7 +33,7 @@ import java.io.InputStream;
  * Listens for her name while she's closed. Everything here stays on the phone: a small
  * word listener that only knows "Friday" and the find-me phrases. Nothing is sent anywhere.
  */
-public class Listen extends Service implements RecognitionListener {
+public class Listen extends Service {
     static final String OFF = "off", FOUND = "found", PREFS = "friday";
     private static final int NOTE = 7;
     static Listen live;
@@ -39,7 +41,8 @@ public class Listen extends Service implements RecognitionListener {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Model model;
-    private SpeechService ears;
+    private Thread ears;
+    private volatile boolean running, paused;
     private PowerManager.WakeLock awake;
     private Finder finder;
     private final BroadcastReceiver screenOn = new BroadcastReceiver() {
@@ -83,22 +86,55 @@ public class Listen extends Service implements RecognitionListener {
     }
 
     private void startEars() {
+        running = true;
+        ears = new Thread(this::listen, "friday-ears");
+        ears.start();
+    }
+
+    /** The microphone, a tenth of a second at a time. Let go while her page has it. */
+    private void listen() {
+        Ear ear;
         try {
-            Recognizer words = new Recognizer(model, 16000f, Words.GRAMMAR);
-            words.setWords(true);
-            ears = new SpeechService(words, 16000f);
-            ears.startListening(this);
-            pauseIfNeeded();
-            Log.i("Friday", "listening for her name");
+            ear = new Ear(model, this::heard);
         } catch (Exception e) {
-            Log.e("Friday", "couldn't open the microphone", e);
-            show("Couldn't use the microphone. Open Friday and allow it.", false);
+            Log.e("Friday", "couldn't start the word listener", e);
+            return;
         }
+        byte[] piece = new byte[3200];
+        AudioRecord mic = null;
+        while (running) {
+            if (paused) {
+                if (mic != null) { mic.stop(); mic.release(); mic = null; ear.reset(); }
+                SystemClock.sleep(300);
+                continue;
+            }
+            if (mic == null) {
+                try {
+                    mic = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                            Math.max(AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
+                                    AudioFormat.ENCODING_PCM_16BIT), 16000));
+                    mic.startRecording();
+                    Log.i("Friday", "listening for her name");
+                } catch (Exception e) {
+                    Log.e("Friday", "couldn't open the microphone", e);
+                    if (mic != null) mic.release();
+                    mic = null;
+                    SystemClock.sleep(3000);
+                    continue;
+                }
+            }
+            int n = mic.read(piece, 0, piece.length);
+            if (n > 0) ear.feed(piece, n, SystemClock.elapsedRealtime());
+            else SystemClock.sleep(100);
+        }
+        if (mic != null) { mic.stop(); mic.release(); }
+        ear.close();
     }
 
     private void pauseIfNeeded() {
         if (live != this) return;
-        if (ears != null) ears.setPause(held || finder.ringing());
+        paused = held || finder.ringing();
         if (!finder.ringing()) show("Listening for \"Friday\"", false);
     }
 
@@ -113,18 +149,18 @@ public class Listen extends Service implements RecognitionListener {
     }
 
     /** What happens when she hears something that means her. */
-    void heard(String result) {
-        Words.Meaning meaning = Words.of(result);
+    void heard(Words.Meaning meaning, byte[] sound, String result) {
         Log.i("Friday", "heard " + result.replaceAll("\\s+", " ") + " -> " + meaning);
-        main.post(() -> act(meaning));
+        main.post(() -> act(meaning, sound));
     }
 
-    private void act(Words.Meaning meaning) {
+    private void act(Words.Meaning meaning, byte[] sound) {
         if (meaning == Words.Meaning.FIND) {
             finder.start();
             pauseIfNeeded();
             show("Here I am! Tap when you've found me", true);
-        } else if (meaning == Words.Meaning.OPEN) {
+        } else if (meaning == Words.Meaning.PROMPT) {
+            Heard.keep(sound);
             if (!AssistantService.open()) {
                 try {
                     startActivity(new Intent(this, PanelActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -133,19 +169,8 @@ public class Listen extends Service implements RecognitionListener {
         }
     }
 
-    @Override public void onResult(String hypothesis) { heard(hypothesis); }
-    @Override public void onFinalResult(String hypothesis) { heard(hypothesis); }
-    @Override public void onPartialResult(String hypothesis) { }
-    @Override public void onTimeout() { }
-    @Override public void onError(Exception e) {
-        Log.e("Friday", "listening stopped", e);
-        main.postDelayed(() -> { if (live == this && model != null) { ears = null; startEars(); } }, 3000);
-    }
-
     /** For the virtual-phone test: hear a recording instead of the microphone. */
-    String hearFile(InputStream sound) throws Exception {
-        Recognizer words = new Recognizer(model, 16000f, Words.GRAMMAR);
-        words.setWords(true);
+    void hearFile(InputStream sound) throws Exception {
         java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
         byte[] block = new byte[8192];
         int n;
@@ -156,15 +181,18 @@ public class Listen extends Service implements RecognitionListener {
             at += 8 + ((wav[at + 4] & 255) | (wav[at + 5] & 255) << 8 | (wav[at + 6] & 255) << 16);
         }
         at += 8;
-        for (int i = at; i < wav.length; i += 4096) {
-            int len = Math.min(4096, wav.length - i);
-            byte[] piece = java.util.Arrays.copyOfRange(wav, i, i + len);
-            words.acceptWaveForm(piece, len);
+        byte[] pcm = java.util.Arrays.copyOfRange(wav, at, wav.length);
+        byte[] quiet = new byte[16000 * 2 * 2];  // two seconds of silence after
+        byte[] both = java.util.Arrays.copyOf(pcm, pcm.length + quiet.length);
+        Ear ear = new Ear(model, this::heard);
+        long clock = 0;
+        for (int i = 0; i < both.length; i += 3200) {
+            int len = Math.min(3200, both.length - i);
+            ear.feed(java.util.Arrays.copyOfRange(both, i, i + len), len, clock);
+            clock += 100;
         }
-        String result = words.getFinalResult();
-        words.close();
-        heard(result);
-        return result;
+        ear.finish(clock);
+        ear.close();
     }
 
     boolean ready() {
@@ -206,7 +234,7 @@ public class Listen extends Service implements RecognitionListener {
         live = null;
         try { unregisterReceiver(screenOn); } catch (Exception ignored) { }
         finder.stop();
-        if (ears != null) { ears.stop(); ears.shutdown(); }
+        running = false;
         if (awake.isHeld()) awake.release();
         super.onDestroy();
     }

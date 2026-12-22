@@ -69,6 +69,8 @@ class H(http.server.BaseHTTPRequestHandler):
             print(body.decode(), flush=True)
             return self.out({})
         if path == "/hear":
+            if "reply" in self.path:
+                print(f"handed sound from the app: {len(body) / 32000:.1f} s", flush=True)
             return self.out({"command": "What am I looking at?", "done": False, "unfinished": False})
         if path == "/ask":
             asked = json.loads(body)

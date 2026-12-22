@@ -16,6 +16,7 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - name: Her word listener and her voice
         run: |
+          sudo apt-get install -y -qq ffmpeg >/dev/null
           pip install -q piper-tts
           curl -fsSLo m.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
           unzip -q m.zip && mkdir -p app/src/main/assets
@@ -31,12 +32,15 @@ jobs:
           man() { echo "$2" | python3 -m piper -m voices/en_US-ryan-medium.onnx -f "$1"; }
           clip() { ffmpeg -loglevel error -y -i "$1" -ar 16000 -ac 1 -c:a pcm_s16le app/src/debug/assets/heard/$2; }
           noisy() { ffmpeg -loglevel error -y -i "$1" -f lavfi -i "anoisesrc=color=pink:amplitude=0.06" -filter_complex "[0][1]amix=inputs=2:duration=first:normalize=0" -ar 16000 -ac 1 -c:a pcm_s16le app/src/debug/assets/heard/$2; }
-          man a.wav "Friday, where are you?";       clip a.wav where_are_you.wav
-          man b.wav "Friday, where's my phone?";    noisy b.wav wheres_my_phone_noisy.wav
-          man c.wav "Friday.";                      clip c.wav friday.wav
-          man d.wav "I'll see you on Friday then."; clip d.wav see_you_friday.wav
-          man e.wav "Where did I put the remote?";  clip e.wav remote.wav
-          say f.wav "Friday, where are you?";       noisy f.wav where_are_you_woman_noisy.wav
+          man a.wav "Friday, where are you?";               clip a.wav where_are_you.wav
+          man b.wav "Friday, where's my phone?";            noisy b.wav wheres_my_phone_noisy.wav
+          say f.wav "Friday, where are you?";               noisy f.wav where_are_you_woman_noisy.wav
+          man c.wav "Friday.";                              clip c.wav friday_alone.wav
+          man d.wav "Oh, I'm working Friday.";              clip d.wav working_friday.wav
+          man e.wav "I can't do that on Friday.";           clip e.wav cant_on_friday.wav
+          man g.wav "Where did I put the remote?";          clip g.wav remote.wav
+          man h.wav "Friday, what's the weather outside?";  noisy h.wav friday_weather_noisy.wav
+          say i.wav "Friday, I need you to open this.";     clip i.wav friday_open_this.wav
           ls -la app/src/main/res/raw app/src/debug/assets/heard
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
