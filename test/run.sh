@@ -42,9 +42,9 @@ echo "--- things that should NOT set her off" >> $OUT/pretend.log
 for f in remote.wav working_friday.wav cant_on_friday.wav friday_alone.wav; do hear $f 7; done
 shot 11_still_closed
 hear where_are_you.wav 4; shot 12_ringing
-adb shell am startservice -n $P/com.asgardian.friday.Listen -a found >/dev/null; sleep 2
+adb shell am broadcast -a com.asgardian.friday.HEAR -n $P/com.asgardian.friday.TestEars --ez found true >/dev/null; sleep 2
 hear wheres_my_phone_noisy.wav 3; adb shell input keyevent KEYCODE_WAKEUP; sleep 2
-hear where_are_you_woman_noisy.wav 3; adb shell am startservice -n $P/com.asgardian.friday.Listen -a found >/dev/null
+hear where_are_you_woman_noisy.wav 3; adb shell am broadcast -a com.asgardian.friday.HEAR -n $P/com.asgardian.friday.TestEars --ez found true >/dev/null
 adb shell am start -a android.settings.WIFI_SETTINGS; sleep 4
 echo "--- Friday, what's the weather outside?" >> $OUT/pretend.log
 hear friday_weather_noisy.wav 14; shot 13_asked_while_closed

@@ -10,6 +10,12 @@ import java.io.InputStream;
 /** Test build only: plays a recording to her ears, as if someone said it. */
 public class TestEars extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent intent) {
+        if (intent.getBooleanExtra("found", false)) {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (Listen.live != null) Listen.live.found();
+            });
+            return;
+        }
         String name = intent.getStringExtra("file");
         PendingResult later = goAsync();
         new Thread(() -> {

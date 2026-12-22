@@ -12,16 +12,16 @@ android {
         resValue 'string', 'home', 'https://friday-phone-asgardian2.vercel.app/'
     }
     buildTypes {
-        release { }                     // unsigned: it's signed later, away from GitHub
+        release { ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }                     // unsigned: it's signed later, away from GitHub
         debug {                         // only for the virtual phone: a pretend Friday on localhost
             applicationIdSuffix '.test'
+            ndk { abiFilters 'x86_64' }
             resValue 'string', 'home', 'http://localhost:47997/'
         }
     }
     compileOptions { sourceCompatibility 17; targetCompatibility 17 }
     lint { checkReleaseBuilds false }
     buildFeatures { buildConfig true }
-    androidResources { noCompress += ['mdl', 'fst', 'int', 'conf', 'mat', 'dubm', 'ie', 'txt', 'stats'] }
 }
 
 dependencies {

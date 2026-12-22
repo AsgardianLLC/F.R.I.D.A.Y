@@ -195,6 +195,10 @@ public class Listen extends Service {
         ear.close();
     }
 
+    void found() {
+        finder.stop();
+    }
+
     boolean ready() {
         return model != null;
     }
