@@ -16,6 +16,13 @@ SPEAK = """
 """
 
 
+def wav_of(pcm):
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(pcm)
+    return out.getvalue()
+
+
 def tone():
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
@@ -71,6 +78,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if path == "/hear":
             if "reply" in self.path:
                 print(f"handed sound from the app: {len(body) / 32000:.1f} s", flush=True)
+                (OUT / f"handed_{int(len(body))}.wav").write_bytes(wav_of(body))
             return self.out({"command": "What am I looking at?", "done": False, "unfinished": False})
         if path == "/ask":
             asked = json.loads(body)

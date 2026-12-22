@@ -103,7 +103,7 @@ public class Listen extends Service {
         byte[] piece = new byte[3200];
         AudioRecord mic = null;
         while (running) {
-            if (paused) {
+            if (paused && !ear.busy()) {
                 if (mic != null) { mic.stop(); mic.release(); mic = null; ear.reset(); }
                 SystemClock.sleep(300);
                 continue;
