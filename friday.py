@@ -344,6 +344,171 @@ def voice_name(cfg):
     return "Jenny, an Irish woman, from Piper" if "jenny" in cfg["voice"] else "from Piper"
 
 
+# -------------------------------------------------------------------- memory
+
+class Memory:
+    """What she keeps between conversations: short facts about the user, and a line or
+    two about each past conversation. Plain text files that never leave this machine
+    (or the user's own Vercel sandbox), apart from going to Claude with each question."""
+
+    QUIET = 150          # seconds of silence before a conversation is written down
+    FACTS_IN_PROMPT = 7000
+    CHATS_IN_PROMPT = 7000
+
+    def __init__(self, folder, claude=None, run=None):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.facts_file = self.folder / "facts.txt"
+        self.chats_file = self.folder / "conversations.txt"
+        self.claude, self.run = claude, run
+        self.unwritten = self.folder / "unwritten.json"   # survives a restart or sleep
+        self.talk = []                 # this conversation, not yet written down
+        try:
+            self.talk = [tuple(x) for x in json.loads(self.unwritten.read_text(encoding="utf-8"))]
+        except (OSError, ValueError, TypeError):
+            pass
+        self.last = float("-inf")      # anything left over from before is ready to write
+        self.lock = threading.Lock()   # guards self.talk
+        self.writing = threading.Lock()
+
+    def facts(self):
+        if not self.facts_file.exists():
+            return []
+        return [line[2:].strip() for line in
+                self.facts_file.read_text(encoding="utf-8", errors="replace").splitlines()
+                if line.startswith("- ") and line[2:].strip()]
+
+    def chats(self):
+        if not self.chats_file.exists():
+            return []
+        return [line for line in self.chats_file.read_text(
+            encoding="utf-8", errors="replace").splitlines() if line.strip()]
+
+    def for_prompt(self):
+        facts = "\n".join("- " + f for f in self.facts())[-self.FACTS_IN_PROMPT:]
+        chats = "\n".join(self.chats())[-self.CHATS_IN_PROMPT:]
+        if not facts and not chats:
+            return ("\nYour memory: nothing saved yet. Things the user tells you about "
+                    "themselves and what you talk about are written down after each "
+                    "conversation, so you'll remember them next time.\n")
+        return ("\nYour memory, kept from earlier conversations with this user (older "
+                "conversations first). Use it the way a friend would: bring something up when "
+                "it really fits, like asking how a thing they mentioned went, but don't recite it "
+                "or mention it every time. If they ask what you remember, tell them plainly. If "
+                "something here is out of date, go by what they say now.\n"
+                + ("Things you know about them:\n" + facts + "\n" if facts else "")
+                + ("Past conversations:\n" + chats + "\n" if chats else ""))
+
+    def note(self, said, answer):
+        if not said.strip() or answer.strip().startswith(("[ignore]", "[look]", "[open")):
+            return
+        with self.lock:
+            self.talk.append((time.strftime("%I:%M %p"), said.strip(), answer.strip()))
+            self.last = time.monotonic()
+            self.save_unwritten()
+
+    def save_unwritten(self):
+        try:
+            self.unwritten.write_text(json.dumps(self.talk), encoding="utf-8")
+        except OSError:
+            pass
+
+    def due(self, now=None):
+        with self.lock:
+            return bool(self.talk) and (now or time.monotonic()) - self.last > self.QUIET
+
+    def write_down(self, force=False):
+        """Turn the finished conversation into a summary line and fact changes."""
+        if not (force or self.due()) or not self.writing.acquire(blocking=False):
+            return False
+        try:
+            with self.lock:
+                talk, self.talk = self.talk, []
+                self.save_unwritten()
+            if not talk:
+                return False
+            try:
+                change = self.summarize(talk)
+            except Exception as error:
+                print(f"  [memory] couldn't write that conversation down: {error}")
+                with self.lock:
+                    self.talk = talk + self.talk   # try again next time
+                    self.save_unwritten()
+                return False
+            self.apply(change, datetime.date.today())
+            return True
+        finally:
+            self.writing.release()
+
+    def apply(self, change, day):
+        facts = self.facts()
+        gone = {int(i) for i in change.get("remove", []) if str(i).isdigit()}
+        facts = [f for i, f in enumerate(facts, 1) if i not in gone]
+        for fact in change.get("add", []):
+            fact = " ".join(str(fact).split())[:300]
+            if fact and fact.lower() not in (f.lower() for f in facts):
+                facts.append(fact)
+        if self.facts_file.exists():   # one step back, in case anything goes wrong
+            shutil.copyfile(self.facts_file, self.folder / "facts_before.txt")
+        self.facts_file.write_text(
+            "What F.R.I.D.A.Y knows about you. You can edit or delete lines here.\n\n"
+            + "".join(f"- {f}\n" for f in facts), encoding="utf-8")
+        summary = " ".join(str(change.get("summary", "")).split())[:600]
+        if summary:
+            with self.chats_file.open("a", encoding="utf-8") as out:
+                out.write(f"{day.strftime('%a %b %d, %Y')}: {summary}\n")
+
+    def summarize(self, talk):
+        facts = self.facts()
+        listed = "\n".join(f"{i}. {f}" for i, f in enumerate(facts, 1)) or "(none yet)"
+        said = "\n".join(f"[{at}] User: {u}\nAssistant: {a[:1500]}" for at, u, a in talk)
+        ask = (
+            "You keep the long-term memory of a personal voice assistant. Below are the facts "
+            "it already knows about its user, then a conversation that just ended. The user's "
+            "words were transcribed from speech.\n\nKnown facts:\n" + listed
+            + "\n\nConversation (" + time.strftime("%A, %B %d, %Y") + "):\n" + said
+            + "\n\nReply with only a JSON object:\n"
+            '{"summary": "...", "add": ["..."], "remove": [numbers]}\n'
+            "summary: one or two plain sentences on what was talked about and anything "
+            "decided, planned or left to follow up, so it could be brought up weeks later. "
+            "Empty if it was only small talk or noise.\n"
+            "add: new lasting facts the user said about themselves, their life, people, plans "
+            "with dates, likes and dislikes, and anything they asked to be remembered. Short, "
+            "specific, one per item, written about \"the user\". Include dates for plans. "
+            "Not general knowledge, not the assistant's own answers or opinions, not guesses.\n"
+            "remove: numbers of known facts that the user corrected, asked to forget, or that "
+            "are now clearly out of date (add the corrected version).\n"
+            "Never store passwords, codes, card or account numbers, or anything they asked to "
+            "keep off the record.")
+        cmd = [self.claude, "-p", "--output-format", "json", "--model", "sonnet",
+               "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+               "--setting-sources", ""]
+        out = self.run(cmd, ask, timeout=180)
+        reply = Brain.read_reply(out.stdout)
+        if out.returncode or reply.get("is_error") or not reply.get("result"):
+            raise RuntimeError((reply.get("result") or out.stderr or "no reply")[:200])
+        found = re.search(r"\{.*\}", reply["result"], re.S)
+        change = json.loads(found.group(0)) if found else {}
+        if not isinstance(change, dict):
+            raise RuntimeError("the reply wasn't readable")
+        return change
+
+    def keep_watch(self):
+        def watch():
+            while True:
+                time.sleep(20)
+                try:
+                    self.write_down()
+                except Exception as error:
+                    print(f"  [memory] {error}")
+        threading.Thread(target=watch, daemon=True, name="memory").start()
+
+
+def memory_folder(cfg):
+    # In the cloud it sits beside her code, so a fresh copy of the code never wipes it.
+    return HERE.parent / "friday-memory" if cfg.get("place") == "cloud" else HERE / "memory"
+
+
 class Brain:
     def __init__(self, cfg, claude=None):
         self.cfg = cfg
@@ -359,6 +524,7 @@ class Brain:
         self.folder = HERE / "brain"  # an empty folder, so she sees no project files
         self.folder.mkdir(exist_ok=True)
         self.prompt_file = self.folder / "personality.txt"
+        self.memory = Memory(memory_folder(cfg), self.claude, self.run)
         self.write_prompt()
 
     def write_prompt(self):
@@ -368,6 +534,7 @@ class Brain:
         if about.exists():
             text += ("\nWhat you know about the user, in their own words:\n"
                      + about.read_text(encoding="utf-8-sig", errors="replace")[:8000])
+        text += self.memory.for_prompt()
         self.prompt_file.write_text(text, encoding="utf-8")
 
     def personality(self):
@@ -402,8 +569,8 @@ class Brain:
             + ("" if c["voice_engine"] or cloud else "A more human Irish voice, Saoirse, is free and "
                "ready to install: they open C:\\FRIDAY and double-click new_voice. ")
             + ("If they want a copy of your last answer, the COPY LAST button does it. "
-               "Another you runs on their PC, with its own conversations, so you don't know "
-               "what was said there. You work while the PC is off.\n" if cloud else
+               "Another you runs on their PC, with its own conversations and memory, so you "
+               "don't know what was said there. You work while the PC is off.\n" if cloud else
                "If they want a copy of what was said, the TRANSCRIPT button shows "
                "everything, or they can say copy that. "
                "They can also talk to you from their phone: the PHONE button sets it up. From "
@@ -528,6 +695,8 @@ class Brain:
         # uses less of the plan's limits.
         if time.monotonic() - self.last_asked > self.cfg["forget_after_minutes"] * 60:
             self.session = None
+        if self.session is None:      # a new conversation: write the last one down first
+            self.memory.write_down(force=True)
         self.last_asked = time.monotonic()
         self.problem = ""
         self.write_prompt()
@@ -557,6 +726,7 @@ class Brain:
             self.problem = detail[:300]
             return "I couldn't get an answer from Claude. The reason is on the screen."
         self.session = reply.get("session_id") or self.session
+        self.memory.note(text, reply["result"])
         return reply["result"].strip()
 
 
@@ -955,6 +1125,7 @@ def run(cfg, screen=None):
     screen.status("starting")
     print("Starting up. This takes a few seconds...")
     brain = Brain(cfg)
+    brain.memory.keep_watch()
     problem = brain.login_problem()
     if problem:
         raise RuntimeError(problem)

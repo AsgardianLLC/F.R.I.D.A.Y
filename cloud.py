@@ -53,6 +53,7 @@ def main():
     screen = friday.Screen()
     ears = phone_ears(cfg)
     brain = friday.Brain(cfg, shutil.which("claude"))
+    brain.memory.keep_watch()
     Link(cfg, brain, ears, friday.Voice(cfg), screen, port=PORT)
     print("ready", flush=True)
     threading.Event().wait()

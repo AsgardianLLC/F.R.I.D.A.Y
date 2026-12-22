@@ -655,3 +655,54 @@ class Updates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Remembering(unittest.TestCase):
+    def setUp(self):
+        import tempfile, types
+        self.dir = tempfile.mkdtemp()
+        self.asked = []
+
+        def run(cmd, text, timeout=0):
+            self.asked.append(text)
+            reply = {"result": json.dumps(self.answer)}
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps(reply), stderr="")
+        self.run = run
+        self.mem = friday.Memory(self.dir, "claude", run)
+
+    def test_writes_down_and_remembers(self):
+        self.answer = {"summary": "Rob said his birthday is December 22.",
+                       "add": ["The user's birthday is December 22."], "remove": []}
+        self.mem.note("my birthday is December 22nd", "Happy early birthday, boss.")
+        self.assertFalse(self.mem.write_down())          # not quiet long enough yet
+        self.assertTrue(self.mem.write_down(force=True))
+        self.assertIn("my birthday is December 22nd", self.asked[0])
+        prompt = self.mem.for_prompt()
+        self.assertIn("birthday is December 22", prompt)
+        self.assertIn("Rob said his birthday", prompt)
+
+    def test_forgets_and_corrects(self):
+        self.answer = {"summary": "", "add": ["The user likes tea.", "The user has a dog."]}
+        self.mem.note("I like tea and I have a dog", "Nice.")
+        self.mem.write_down(force=True)
+        self.answer = {"summary": "", "add": ["The user likes coffee."], "remove": [1]}
+        self.mem.note("actually I like coffee, not tea", "Got it.")
+        self.mem.write_down(force=True)
+        self.assertEqual(self.mem.facts(), ["The user has a dog.", "The user likes coffee."])
+        self.assertIn("1. The user likes tea.", self.asked[1])
+        self.assertEqual(self.mem.chats(), [])            # small talk leaves no summary
+
+    def test_survives_a_restart(self):
+        self.mem.note("remember my son Sam's recital is Friday", "I will.")
+        again = friday.Memory(self.dir, "claude", self.run)
+        self.answer = {"summary": "Sam's recital is Friday.", "add": []}
+        self.assertTrue(again.write_down())               # left over, so due straight away
+        self.assertIn("Sam's recital", again.for_prompt())
+
+    def test_skips_noise_and_keeps_talk_if_claude_fails(self):
+        self.mem.note("blah", "[ignore]")
+        self.assertFalse(self.mem.talk)
+        self.mem.note("hello", "Hi.")
+        self.mem.run = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline"))
+        self.assertFalse(self.mem.write_down(force=True))
+        self.assertEqual(len(self.mem.talk), 1)
