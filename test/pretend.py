@@ -12,7 +12,8 @@ SPEAK = """
   else setTimeout(()=>ok(null),6000)});talkingNow=()=>false;
  const note=m=>fetch('/note',{method:'POST',headers:{'X-Friday':'1'},body:m});
  const real=openMic;openMic=async()=>{await real();note('mic open, '+navigator.userAgent)};
- addEventListener('error',e=>note('ERROR '+e.message))}
+ addEventListener('error',e=>note('ERROR '+e.message));
+ const handIn=window.fridayHeard;window.fridayHeard=b=>{note('page got sound from the app: '+(b.length*3/4/32000).toFixed(1)+' s');handIn(b)}}
 """
 
 
@@ -76,9 +77,9 @@ class H(http.server.BaseHTTPRequestHandler):
             print(body.decode(), flush=True)
             return self.out({})
         if path == "/hear":
-            if "reply" in self.path:
-                print(f"handed sound from the app: {len(body) / 32000:.1f} s", flush=True)
-                (OUT / f"handed_{int(len(body))}.wav").write_bytes(wav_of(body))
+            if "reply" in self.path and len(body) != 32000:   # the page's own fake hearing is 1.0 s
+                print(f"her hearing got the app's sound: {len(body) / 32000:.1f} s", flush=True)
+                (OUT / f"handed_{len(body)}.wav").write_bytes(wav_of(body))
             return self.out({"command": "What am I looking at?", "done": False, "unfinished": False})
         if path == "/ask":
             asked = json.loads(body)
