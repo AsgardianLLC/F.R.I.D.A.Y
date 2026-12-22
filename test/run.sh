@@ -30,5 +30,25 @@ echo "--- side button, screenshots off" >> $OUT/pretend.log
 adb shell input keyevent KEYCODE_ASSIST; sleep 18; shot 7_no_screenshot
 curl -s localhost:47997/wall; adb shell am force-stop $P
 adb shell am start -n $P/com.asgardian.friday.MainActivity; sleep 30; shot 8_sign_in
+echo "--- her ears, with the app closed" | tee -a $OUT/checks.txt
+adb shell dumpsys deviceidle whitelist +$P >/dev/null
+adb shell am force-stop $P; curl -s localhost:47997/unwall
+adb shell am start -n $P/com.asgardian.friday.MainActivity --ez listen true; sleep 25; shot 9_switch
+adb shell input keyevent HOME; sleep 2
+adb shell dumpsys activity services $P | grep -E "ServiceRecord|isForeground" | tee -a $OUT/checks.txt
+adb shell cmd statusbar expand-notifications; sleep 2; shot 10_notification; adb shell cmd statusbar collapse
+hear() { adb shell am broadcast -a com.asgardian.friday.HEAR -n $P/com.asgardian.friday.TestEars --es file $1 >/dev/null; sleep ${2:-6}; }
+for f in remote.wav see_you_friday.wav; do hear $f; done
+hear where_are_you.wav 4; shot 11_ringing
+adb shell dumpsys audio | grep -iE "STREAM_ALARM|player.*usage=USAGE_ALARM" | head -5 | tee -a $OUT/checks.txt
+adb shell am startservice -n $P/com.asgardian.friday.Listen -a found >/dev/null; sleep 2
+hear wheres_my_phone_noisy.wav 3; adb shell input keyevent KEYCODE_WAKEUP; sleep 2
+hear where_are_you_woman_noisy.wav 3; adb shell am startservice -n $P/com.asgardian.friday.Listen -a found >/dev/null
+adb shell am start -a android.settings.WIFI_SETTINGS; sleep 4
+hear friday.wav 12; shot 12_opened_by_name
+adb shell dumpsys activity activities | grep -E "topResumed" | tee -a $OUT/checks.txt
+adb shell input keyevent HOME; sleep 3
+adb shell dumpsys activity services $P | grep -cE "Listen" | sed 's/^/still listening: /' | tee -a $OUT/checks.txt
+adb logcat -d -s FridayTest:* Friday:* | tee $OUT/ears.txt | tail -40
 adb logcat -d | grep -iE "AndroidRuntime|FATAL|VoiceInteraction|VoiceInput|chromium.*console|Assist" | grep -v AppsFilter | tail -80 > $OUT/log.txt
 exit 0

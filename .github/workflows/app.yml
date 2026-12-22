@@ -14,6 +14,30 @@ jobs:
         with: { ref: main, path: main }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
+      - name: Her word listener and her voice
+        run: |
+          pip install -q piper-tts
+          curl -fsSLo m.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q m.zip && mkdir -p app/src/main/assets
+          mv vosk-model-small-en-us-0.15 app/src/main/assets/model
+          echo vosk-model-small-en-us-0.15 > app/src/main/assets/model/uuid
+          mkdir -p voices app/src/main/res/raw app/src/debug/assets/heard
+          (cd voices && python3 -m piper.download_voices en_GB-jenny_dioco-medium)
+          say() { echo "$2" | python3 -m piper -m voices/en_GB-jenny_dioco-medium.onnx -f "$1"; }
+          say over.wav "I'm over here, boss!"
+          ffmpeg -loglevel error -y -i over.wav -af "adelay=150,volume=1.6" app/src/main/res/raw/over_here.wav
+          # People to test her ears with: a man's voice, and some with background noise.
+          (cd voices && python3 -m piper.download_voices en_US-ryan-medium)
+          man() { echo "$2" | python3 -m piper -m voices/en_US-ryan-medium.onnx -f "$1"; }
+          clip() { ffmpeg -loglevel error -y -i "$1" -ar 16000 -ac 1 -c:a pcm_s16le app/src/debug/assets/heard/$2; }
+          noisy() { ffmpeg -loglevel error -y -i "$1" -f lavfi -i "anoisesrc=color=pink:amplitude=0.06" -filter_complex "[0][1]amix=inputs=2:duration=first:normalize=0" -ar 16000 -ac 1 -c:a pcm_s16le app/src/debug/assets/heard/$2; }
+          man a.wav "Friday, where are you?";       clip a.wav where_are_you.wav
+          man b.wav "Friday, where's my phone?";    noisy b.wav wheres_my_phone_noisy.wav
+          man c.wav "Friday.";                      clip c.wav friday.wav
+          man d.wav "I'll see you on Friday then."; clip d.wav see_you_friday.wav
+          man e.wav "Where did I put the remote?";  clip e.wav remote.wav
+          say f.wav "Friday, where are you?";       noisy f.wav where_are_you_woman_noisy.wav
+          ls -la app/src/main/res/raw app/src/debug/assets/heard
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
       - run: gradle --no-daemon assembleRelease assembleDebug 2>&1 | tee build.log; exit ${PIPESTATUS[0]}

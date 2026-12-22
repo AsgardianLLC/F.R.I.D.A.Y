@@ -1,0 +1,215 @@
+package com.asgardian.friday;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.util.Log;
+
+import org.vosk.LibVosk;
+import org.vosk.LogLevel;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.RecognitionListener;
+import org.vosk.android.SpeechService;
+import org.vosk.android.StorageService;
+
+import java.io.InputStream;
+
+/**
+ * Listens for her name while she's closed. Everything here stays on the phone: a small
+ * word listener that only knows "Friday" and the find-me phrases. Nothing is sent anywhere.
+ */
+public class Listen extends Service implements RecognitionListener {
+    static final String OFF = "off", FOUND = "found", PREFS = "friday";
+    private static final int NOTE = 7;
+    static Listen live;
+    private static boolean held;  // her own page is using the microphone
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Model model;
+    private SpeechService ears;
+    private PowerManager.WakeLock awake;
+    private Finder finder;
+    private final BroadcastReceiver screenOn = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (finder != null) finder.stop();  // picked up: she can stop
+        }
+    };
+
+    static boolean wanted(Context c) {
+        return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("listen", false);
+    }
+
+    static void want(Context c, boolean yes) {
+        c.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("listen", yes).apply();
+        if (yes) c.startForegroundService(new Intent(c, Listen.class));
+        else c.stopService(new Intent(c, Listen.class));
+    }
+
+    /** Her page has the microphone: step aside until it's done. */
+    static void hold(boolean yes) {
+        held = yes;
+        if (live != null) live.main.post(live::pauseIfNeeded);
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        live = this;
+        finder = new Finder(this, this::pauseIfNeeded);
+        show("Listening for \"Friday\"", false);
+        awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "friday:ears");
+        awake.acquire();
+        registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
+        LibVosk.setLogLevel(LogLevel.WARNINGS);
+        StorageService.unpack(this, "model", "model", m -> {
+            model = m;
+            startEars();
+        }, e -> {
+            Log.e("Friday", "couldn't load the word listener", e);
+            show("Couldn't start listening. Turn it off and on in Friday.", false);
+        });
+    }
+
+    private void startEars() {
+        try {
+            Recognizer words = new Recognizer(model, 16000f, Words.GRAMMAR);
+            words.setWords(true);
+            ears = new SpeechService(words, 16000f);
+            ears.startListening(this);
+            pauseIfNeeded();
+            Log.i("Friday", "listening for her name");
+        } catch (Exception e) {
+            Log.e("Friday", "couldn't open the microphone", e);
+            show("Couldn't use the microphone. Open Friday and allow it.", false);
+        }
+    }
+
+    private void pauseIfNeeded() {
+        if (live != this) return;
+        if (ears != null) ears.setPause(held || finder.ringing());
+        if (!finder.ringing()) show("Listening for \"Friday\"", false);
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        String what = intent == null ? null : intent.getAction();
+        if (OFF.equals(what)) {
+            want(this, false);
+        } else if (FOUND.equals(what)) {
+            finder.stop();
+        }
+        return START_STICKY;
+    }
+
+    /** What happens when she hears something that means her. */
+    void heard(String result) {
+        Words.Meaning meaning = Words.of(result);
+        Log.i("Friday", "heard " + result.replaceAll("\\s+", " ") + " -> " + meaning);
+        main.post(() -> act(meaning));
+    }
+
+    private void act(Words.Meaning meaning) {
+        if (meaning == Words.Meaning.FIND) {
+            finder.start();
+            pauseIfNeeded();
+            show("Here I am! Tap when you've found me", true);
+        } else if (meaning == Words.Meaning.OPEN) {
+            if (!AssistantService.open()) {
+                try {
+                    startActivity(new Intent(this, PanelActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception ignored) { }
+            }
+        }
+    }
+
+    @Override public void onResult(String hypothesis) { heard(hypothesis); }
+    @Override public void onFinalResult(String hypothesis) { heard(hypothesis); }
+    @Override public void onPartialResult(String hypothesis) { }
+    @Override public void onTimeout() { }
+    @Override public void onError(Exception e) {
+        Log.e("Friday", "listening stopped", e);
+        main.postDelayed(() -> { if (live == this && model != null) { ears = null; startEars(); } }, 3000);
+    }
+
+    /** For the virtual-phone test: hear a recording instead of the microphone. */
+    String hearFile(InputStream sound) throws Exception {
+        Recognizer words = new Recognizer(model, 16000f, Words.GRAMMAR);
+        words.setWords(true);
+        java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
+        byte[] block = new byte[8192];
+        int n;
+        while ((n = sound.read(block)) > 0) all.write(block, 0, n);
+        byte[] wav = all.toByteArray();
+        int at = 12;  // past the "RIFF....WAVE" header, to the "data" part
+        while (at + 8 < wav.length && !new String(wav, at, 4, "US-ASCII").equals("data")) {
+            at += 8 + ((wav[at + 4] & 255) | (wav[at + 5] & 255) << 8 | (wav[at + 6] & 255) << 16);
+        }
+        at += 8;
+        for (int i = at; i < wav.length; i += 4096) {
+            int len = Math.min(4096, wav.length - i);
+            byte[] piece = java.util.Arrays.copyOfRange(wav, i, i + len);
+            words.acceptWaveForm(piece, len);
+        }
+        String result = words.getFinalResult();
+        words.close();
+        heard(result);
+        return result;
+    }
+
+    boolean ready() {
+        return model != null;
+    }
+
+    private void show(String text, boolean ringing) {
+        NotificationManager notes = getSystemService(NotificationManager.class);
+        notes.createNotificationChannel(new NotificationChannel("ears", "Listening for Friday",
+                NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+                PendingIntent.FLAG_IMMUTABLE);
+        String act = ringing ? FOUND : OFF;
+        PendingIntent button = PendingIntent.getService(this, ringing ? 2 : 1,
+                new Intent(this, Listen.class).setAction(act), PendingIntent.FLAG_IMMUTABLE);
+        Notification note = new Notification.Builder(this, "ears")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("F.R.I.D.A.Y")
+                .setContentText(text)
+                .setContentIntent(ringing ? button : open)
+                .setOngoing(true)
+                .addAction(new Notification.Action.Builder(null, ringing ? "Found it" : "Turn off", button).build())
+                .build();
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                startForeground(NOTE, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else {
+                startForeground(NOTE, note);
+            }
+        } catch (RuntimeException notNow) {
+            // Android restarted her in the background, where it won't allow the microphone.
+            Log.w("Friday", "can't listen from the background", notNow);
+            new Boot().onReceive(this, new Intent(Intent.ACTION_BOOT_COMPLETED));
+            stopSelf();
+        }
+    }
+
+    @Override public void onDestroy() {
+        live = null;
+        try { unregisterReceiver(screenOn); } catch (Exception ignored) { }
+        finder.stop();
+        if (ears != null) { ears.stop(); ears.shutdown(); }
+        if (awake.isHeld()) awake.release();
+        super.onDestroy();
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+}

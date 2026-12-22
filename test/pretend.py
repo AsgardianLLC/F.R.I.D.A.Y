@@ -40,6 +40,9 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/unwall":
+            H.wall = False
+            return self.out({})
         if path == "/wall":
             H.wall = True
             return self.out({})

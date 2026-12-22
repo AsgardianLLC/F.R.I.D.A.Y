@@ -1,3 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:usesCleartextTraffic="true" />
+    <application android:usesCleartextTraffic="true">
+        <receiver android:name=".TestEars" android:exported="true">
+            <intent-filter>
+                <action android:name="com.asgardian.friday.HEAR" />
+            </intent-filter>
+        </receiver>
+    </application>
 </manifest>

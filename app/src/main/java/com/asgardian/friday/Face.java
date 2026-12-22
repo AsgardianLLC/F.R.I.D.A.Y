@@ -200,11 +200,13 @@ abstract class Face extends Activity {
         super.onResume();
         web.onResume();
         Screen.arrived(this::handOver);  // it can come a moment after she opens
+        Listen.hold(true);               // her page uses the microphone now
         handOver();
     }
 
     @Override protected void onPause() {
         Screen.arrived(null);
+        Listen.hold(false);
         web.onPause();  // the page sees it's hidden and turns the mic off
         super.onPause();
     }
