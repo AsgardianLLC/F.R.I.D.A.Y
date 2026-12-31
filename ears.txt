@@ -1,0 +1,30 @@
+--------- beginning of main
+12-31 13:08:31.730  4979  5592 I Friday  : listening for her name
+12-31 13:08:59.239  4979  5684 I FridayTest: playing remote.wav
+12-31 13:08:59.576  4979  5684 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 1.140000, "start" : 0.000000, "word" : "[unk]" }], "text" : "[unk]" } -> OTHER
+12-31 13:09:06.607  4979  5690 I FridayTest: playing working_friday.wav
+12-31 13:09:06.647  4979  5690 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 0.900000, "start" : 0.000000, "word" : "[unk]" }, { "conf" : 1.000000, "end" : 1.320000, "start" : 0.900000, "word" : "friday" }], "text" : "[unk] friday" } -> OTHER
+12-31 13:09:13.694  4979  5699 I FridayTest: playing cant_on_friday.wav
+12-31 13:09:13.731  4979  5699 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 0.714737, "start" : 0.000000, "word" : "[unk]" }, { "conf" : 1.000000, "end" : 1.200000, "start" : 0.750000, "word" : "friday" }], "text" : "[unk] friday" } -> OTHER
+12-31 13:09:20.772  4979  5705 I FridayTest: playing friday_alone.wav
+12-31 13:09:20.796  4979  5705 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 0.570000, "start" : 0.030000, "word" : "friday" }], "text" : "friday" } -> NAME
+12-31 13:09:27.345  4979  5592 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 55.440000, "start" : 35.280000, "word" : "hey" }], "text" : "hey" } -> OTHER
+12-31 13:09:28.416  4979  5715 I FridayTest: playing where_are_you.wav
+12-31 13:09:28.453  4979  5715 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 0.540000, "start" : 0.060000, "word" : "friday" }, { "conf" : 1.000000, "end" : 0.810000, "start" : 0.570000, "word" : "where" }, { "conf" : 1.000000, "end" : 0.900000, "start" : 0.810000, "word" : "are" }, { "conf" : 1.000000, "end" : 1.170000, "start" : 0.900000, "word" : "you" }], "text" : "friday where are you" } -> FIND
+12-31 13:09:28.454  4979  4979 I Friday  : ringing to be found
+12-31 13:09:33.146  4979  4979 I Friday  : found
+12-31 13:09:33.372  4979  5592 I Friday  : listening for her name
+12-31 13:09:35.168  4979  5779 I FridayTest: playing wheres_my_phone_noisy.wav
+12-31 13:09:35.214  4979  5779 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 0.570000, "start" : 0.060000, "word" : "friday" }, { "conf" : 1.000000, "end" : 0.930000, "start" : 0.630000, "word" : "where's" }, { "conf" : 1.000000, "end" : 1.110000, "start" : 0.930000, "word" : "my" }, { "conf" : 1.000000, "end" : 1.530000, "start" : 1.110000, "word" : "phone" }], "text" : "friday where's my phone" } -> FIND
+12-31 13:09:35.214  4979  4979 I Friday  : ringing to be found
+12-31 13:09:40.289  4979  5816 I FridayTest: playing where_are_you_woman_noisy.wav
+12-31 13:09:40.328  4979  5816 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 0.480000, "start" : 0.030000, "word" : "friday" }, { "conf" : 1.000000, "end" : 0.930000, "start" : 0.660000, "word" : "where" }, { "conf" : 1.000000, "end" : 1.080000, "start" : 0.930000, "word" : "are" }, { "conf" : 1.000000, "end" : 1.380000, "start" : 1.080000, "word" : "you" }], "text" : "friday where are you" } -> FIND
+12-31 13:09:43.384  4979  4979 I Friday  : found
+12-31 13:09:43.458  4979  5592 I Friday  : listening for her name
+12-31 13:09:47.491  4979  5848 I FridayTest: playing friday_weather_noisy.wav
+12-31 13:09:47.607  4979  5848 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 0.510000, "start" : 0.060000, "word" : "friday" }, { "conf" : 0.627249, "end" : 0.750000, "start" : 0.570000, "word" : "where" }, { "conf" : 0.936782, "end" : 1.132209, "start" : 0.870307, "word" : "where" }, { "conf" : 0.852491, "end" : 1.289542, "start" : 1.170000, "word" : "are" }, { "conf" : 1.000000, "end" : 1.680000, "start" : 1.289542, "word" : "[unk]" }], "text" : "friday where where are [unk]" } -> PROMPT
+12-31 13:10:03.282  4979  5592 I Friday  : listening for her name
+12-31 13:10:05.371  4979  5922 I FridayTest: playing friday_open_this.wav
+12-31 13:10:05.401  4979  5922 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 0.510000, "start" : 0.030000, "word" : "friday" }, { "conf" : 1.000000, "end" : 1.200000, "start" : 0.780000, "word" : "[unk]" }], "text" : "friday [unk]" } -> PROMPT
+12-31 13:10:05.415  4979  5922 I Friday  : heard { "result" : [{ "conf" : 1.000000, "end" : 1.320000, "start" : 1.200000, "word" : "you" }], "text" : "you" } -> OTHER
+12-31 13:10:22.497  4979  5592 I Friday  : listening for her name
