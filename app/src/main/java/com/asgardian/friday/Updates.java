@@ -42,7 +42,7 @@ final class Updates {
 
     /** Shows the bar if there's a newer version. */
     static void check(Activity a, TextView bar) {
-        if (busy) return;
+        if (busy || bar.getVisibility() == android.view.View.VISIBLE) return;
         new Thread(() -> {
             try {
                 HttpURLConnection get = (HttpURLConnection) new URL(where(a) + "version.txt?t="
