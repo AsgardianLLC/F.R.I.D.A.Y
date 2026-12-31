@@ -9,6 +9,10 @@ shot() { adb exec-out screencap -p > $OUT/$1.png; }
 adb logcat -c
 adb shell settings put global device_provisioned 1; adb shell settings put secure user_setup_complete 1
 adb shell am start -n $P/com.asgardian.friday.MainActivity; sleep 12; shot 1_opened
+echo "--- update bar" | tee -a $OUT/checks.txt
+adb shell input tap 540 120; sleep 4; shot 1b_update_tapped
+adb shell dumpsys activity activities | grep -E "topResumed" | tee -a $OUT/checks.txt
+adb shell am start -n $P/com.asgardian.friday.MainActivity; sleep 3
 adb shell input keyevent HOME
 echo "--- can she be picked as the assistant?" | tee $OUT/checks.txt
 adb shell cmd role add-role-holder --user 0 android.app.role.ASSISTANT $P 2>&1 | tee -a $OUT/checks.txt

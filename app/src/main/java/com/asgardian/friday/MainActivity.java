@@ -17,7 +17,7 @@ import android.widget.TextView;
 
 /** Friday, full screen, from her icon. */
 public class MainActivity extends Face {
-    private TextView offer, ears;
+    private TextView offer, ears, update;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -49,6 +49,17 @@ public class MainActivity extends Face {
         ears.setOnClickListener(v -> switchEars(!Listen.wanted(this)));
         box.addView(ears, 1, new LinearLayout.LayoutParams(-1, -2));
         if (BuildConfig.DEBUG && getIntent().getBooleanExtra("listen", false)) switchEars(true);
+
+        update = new TextView(this);
+        update.setTextColor(Color.rgb(8, 14, 20));
+        update.setTextSize(14);
+        update.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        update.setGravity(android.view.Gravity.CENTER);
+        update.setPadding(space, space, space, space);
+        update.setBackgroundColor(Color.rgb(28, 216, 164));
+        update.setVisibility(View.GONE);
+        update.setOnClickListener(v -> Updates.install(this, update));
+        box.addView(update, 0, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void switchEars(boolean on) {
@@ -84,5 +95,6 @@ public class MainActivity extends Face {
         // Started again here after a restart, while she's on screen, which Android allows.
         if (Listen.wanted(this) && Listen.live == null) Listen.want(this, true);
         showEars();
+        Updates.check(this, update);
     }
 }

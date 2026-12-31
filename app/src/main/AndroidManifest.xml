@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -78,6 +79,9 @@
             android:name=".Listen"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <receiver
+            android:name=".Updates$Installed"
+            android:exported="false" />
         <receiver
             android:name=".Boot"
             android:exported="true">

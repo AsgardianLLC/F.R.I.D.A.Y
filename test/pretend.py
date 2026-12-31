@@ -58,6 +58,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "https://vercel.com/login")
             return self.end_headers()
+        if path == "/update/version.txt":
+            return self.out(b"99\n", "text/plain")
         if path == "/hello":
             return self.out({"paired": True, "wake": "Friday", "fillers": [], "wait": 8})
         if path in phone_page.FILES:

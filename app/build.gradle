@@ -7,9 +7,10 @@ android {
         applicationId 'com.asgardian.friday'
         minSdk 29
         targetSdk 35
-        versionCode 2
-        versionName '2'
+        versionCode 3
+        versionName '3'
         resValue 'string', 'home', 'https://friday-phone-asgardian2.vercel.app/'
+        resValue 'string', 'updates', 'https://raw.githubusercontent.com/AsgardianLLC/F.R.I.D.A.Y/android-app/'
     }
     buildTypes {
         release { ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }                     // unsigned: it's signed later, away from GitHub
@@ -17,6 +18,7 @@ android {
             applicationIdSuffix '.test'
             ndk { abiFilters 'x86_64' }
             resValue 'string', 'home', 'http://localhost:47997/'
+            resValue 'string', 'updates', 'http://localhost:47997/update/'
         }
     }
     compileOptions { sourceCompatibility 17; targetCompatibility 17 }
