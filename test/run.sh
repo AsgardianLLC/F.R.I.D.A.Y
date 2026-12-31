@@ -10,7 +10,8 @@ adb logcat -c
 adb shell settings put global device_provisioned 1; adb shell settings put secure user_setup_complete 1
 adb shell am start -n $P/com.asgardian.friday.MainActivity; sleep 12; shot 1_opened
 echo "--- update bar" | tee -a $OUT/checks.txt
-adb shell input tap 540 120; sleep 4; shot 1b_update_tapped
+adb shell input tap 540 190; sleep 4; shot 1b_update_tapped
+adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb shell input keyevent BACK; sleep 2; adb shell input tap 540 190; sleep 6; shot 1c_update_again
 adb shell dumpsys activity activities | grep -E "topResumed" | tee -a $OUT/checks.txt
 adb shell am start -n $P/com.asgardian.friday.MainActivity; sleep 3
 adb shell input keyevent HOME
