@@ -1141,7 +1141,8 @@ def run(cfg, screen=None):
 
     try:
         screen.ready(brain, ears, voice)
-        say(greeting(cfg))
+        if "--hidden" not in sys.argv:  # started with Windows: listen quietly, no hello
+            say(greeting(cfg))
         print(f'\nListening. Say "{wake}" and then your question.')
         print(f'To stop: "{wake}, shut down", or press Ctrl+C.\n')
         talking = False  # in a conversation, so no wake phrase needed
